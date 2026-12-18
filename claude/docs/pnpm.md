@@ -23,3 +23,11 @@
 
 - 現象: link 先を `rm -rf dist && tsc` 型の build で作り直すと、起動中の dev server(@cloudflare/vite-plugin の Worker 側)が `Failed to load url /@fs/.../dist/index.js ... Does the file exist?` → API が 500、画面は読み込み失敗(2026-10、vite 8 + @cloudflare/vite-plugin)
 - 対処: link 先の build の後は dev server を再起動。branch の切り替え・rebase で build し直したときも同じ
+- `vite.config.ts` を変えたときも、動いている dev server の再起動が失敗することがある
+- agent が同じ作業場所で build やテストを流すと、人が見ている dev server が壊れる。人が見る dev server は別の worktree で動かし(agent の commit のたびに `git checkout --detach <commit>` で進める)、`bin/watch-dev <作業場所> <port> <確かめるパス> <ログ>` で見張る(404・`Cannot GET`・無応答なら起動し直す)。link 先の install は `--ignore-scripts` でよい(動かすだけなら native の build は要らない)
+
+## `pnpm deploy` は package の `deploy` の script を動かさない
+
+- 現象: `pnpm deploy` → `ERR_PNPM_CANNOT_DEPLOY  A deploy is only possible from inside a workspace`
+- 原因: `deploy` は pnpm の組み込みの命令(workspace の package を別のフォルダに書き出す)で、package.json の script より先に当たる
+- 対策: `pnpm run deploy`。README・手順書にも `run` 付きで書く

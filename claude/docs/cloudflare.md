@@ -11,6 +11,7 @@
 - ycookiey.com
   - サブドメインはプロジェクト間で取り合いになる。新しく付ける前にこの表と DNS(`nslookup <名前>.ycookiey.com 1.1.1.1`)で空きを確かめ、付けたらここに足す
   - 名前は汎用語(`test`・`sandbox` など)を単独で使わず、`<用途>-<プロジェクトの略>` の形にする
+  - 公開の置き場を案にするときは、先にこの表から用途の近い既存のサブドメインを挙げ、新しい名前の案と並べる
 
 | サブドメイン | 用途 | 置き場 |
 |---|---|---|
@@ -18,6 +19,8 @@
 | `test-tmc` | TRI MODE CUP の試験用サイト(2026-10-03 から) | tri-mode-cup-app `wrangler.jsonc` |
 | `flows` | 各プロジェクトの画面の流れの一覧(プロジェクトごとに秘密のパスで分ける) | 各 repo の `flows/wrangler.jsonc` |
 | `samples` | 外部に見せるデザインの見本(全プロジェクトで 1 Worker、プロジェクトごとに秘密のパスで分ける。2026-10-06 から) | ysampley `wrangler.jsonc`、公開は `publish.sh` |
+| `todo` | 人と共有するタスクの一覧のページ(全プロジェクトで 1 Worker と R2 の保存先 `ytodoy-pages`、プロジェクトごとに秘密のパスで分ける。公開はそのプロジェクトのファイルを上げるだけ。2026-11-30 から) | yTodoy `wrangler.jsonc`、作るのは `build.py`、公開は `publish.sh` |
+| `changelog` | Claude Code の変更の週ごとのページ(秘密のパスの下だけ。R2 の保存先 `ychangelogy-pages`。置くのは GitHub Actions。2026-12-06 から) | yChangelogy `worker/wrangler.jsonc` |
 | `workout` | yWorkouty | yWorkouty `wrangler.toml` |
 | `replay-os` | Omega Strikers の得点のリプレイ(自分で試す用。秘密のパスの下だけに置き、ほかは 404。2026-10-08 から) | os-tourney-kit `experiments/goal-replay/web/wrangler.jsonc`、パスは Worker の秘密の値 `SECRET_PATH` |
 | `history` | yhistory のブラウザの履歴の画面(2026-10-15 から)。拡張機能の manifest に書いてあるので、変えると全 PC で拡張機能の更新が要る | yhistory の Pages project `yhistory`(GitHub 連携、出力は `site/`) |
@@ -80,6 +83,7 @@ js
 - dev はまとめていない module を 1 つずつ配るので、キャッシュのない新しい browser context では 1 回開くたびに数百の要求になる(実測: 1 回あたり約 330 件)
 - 画面を何十回も開き直す撮影・E2E では、`vite build` + `vite preview` のほうが大幅に速い(実測: 1,094 秒 → 約 330〜440 秒)
 - 差: `import.meta.env.DEV` の中だけで出る部品は build には出ない
+- 本番の build から部品を外す比較は、使う所で `import.meta.env.X` を直接比べる。別のファイルの定数にすると、使わないログや chunk が残る
 
 ### D1: SQLite より SQL の上限が低い
 

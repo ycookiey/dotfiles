@@ -12,6 +12,7 @@
 ## スマホ向けページは WebKit(iPhone の Safari のエンジン)でも撮る
 
 - Chromium だけで効く CSS がある: `word-break: auto-phrase`(文節で折り返す)は Playwright の WebKit 26.6 で効かず、語の途中で折れた → `Intl.Segmenter` で区切り `<wbr>` を入れる
+- WebKit では、表の見出し(`th`)の中の `aspect-ratio` の箱が中の画像に高さを渡さず、画像が拡大されて切れる(Chromium では起きない)→ 箱に `height` も指定する
 - WebKit の `fullPage` 撮影は、`loading="lazy"` の画像を読み込まない(画面外が空になる)→ 撮る前に下までスクロールし `networkidle` を待つ
 - WebKit の取得は `pnpm exec playwright install webkit`(Playwright の版ごとの revision。古い版が残っていても使えない)
 - 端末の設定は `devices["iPhone 13"]` 等を `newContext` に渡す
@@ -28,3 +29,8 @@
 - 現象: `click()` が `aria-disabled` を「not enabled」とみなし、押せるまで待って時間切れ(30 秒)
 - 押すと検証して止める作りのボタン(未入力なら最初の欄へ移す「次へ」等)は `click({ force: true })`。押せない作りのボタンには使わない
 - jsdom(testing-library)では、同じクリック中に DOM が入れ替わる不具合(段を進めた button が `type="submit"` に変わり、そのクリックで form が送信される等)が再現しない → Playwright か実ブラウザで確かめる
+
+## Windows の撮影は文字の縁に色が付く(画素で比べるときの正解に向かない)
+
+- 現象: `page.screenshot()` は Windows では文字を液晶向け(サブピクセル)に描き、縁に色が付く。SVG の foreignObject を canvas に描く道(ページの中で PNG にする部品)は、いつも灰色で描く。同じページでも、文字の縁だけで差が出る
+- 対処: 画素で比べる正解は、`chromium.launch({ args: ["--disable-lcd-text"] })` で灰色にして撮る。配る画像としても灰色が正しい

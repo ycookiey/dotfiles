@@ -10,7 +10,7 @@
   node -e 'const r=require("module").createRequire(require.resolve("@scope/eslint-config")); for (const p of ["@typescript-eslint/parser","@typescript-eslint/eslint-plugin"]) console.log(p, r(p + "/package.json").version)'
   ```
 
-- 版を上げるのは共有の設定の側(依存の範囲を上げて公開)。root に足しても効かない
+- バージョンを上げるのは共有の設定のパッケージ(依存の範囲を上げて公開する)。root に足しても効かない
 
 ## typescript-eslint の型情報: `project` の列挙と `projectService`
 

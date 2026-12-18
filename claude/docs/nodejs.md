@@ -43,3 +43,4 @@
 - workflow: `permissions: id-token: write`、setup-node に `registry-url: https://registry.npmjs.org`、npm 11.5.1 以上 (Node 24.11.0 同梱の 11.6.1 で可)。公開 repo・公開 package なら provenance が自動で付く。`package.json` の `repository.url` は repo と一致させる
 - 手元の `npm publish` は 2FA の OTP (`EOTP`) を求める。trusted publishing にしたら手元で publish しない
 - 公開直後: registry の `dist-tags.latest` は 1 分弱で更新、unpkg は先に引いた 404 をしばらくキャッシュする。jsDelivr か `npm pack <name>@<ver>` の tarball から取る
+- README と版ごとの変更点 (GitHub Release) の置き方 → public-repo.md
