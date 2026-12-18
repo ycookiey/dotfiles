@@ -1,0 +1,432 @@
+# 外に出る日本語の規則 (claude/docs/external-japanese.md) の試験に使う文の集まり。run.py が読む。
+#
+# 1 件 = 1〜3 文の短い文章と正解。正解は、人が直す・残すと決めた判断から付ける
+# (採点するモデルの判定から付けない。照合先を採点するものと独立させるため)。
+#
+# 項目:
+#   id      : 一意の名前
+#   doc     : 文章の種類 (README / 仕様書 / PR本文)。判定の前提としてモデルに渡す
+#   text    : 文章
+#   expect  : "flag" (直すべき文がある) / "clean" (直すべき文がない)
+#   target  : expect = "flag" のとき、直すべき文に含まれる語。モデルが挙げた文にこの語があれば拾えたとみなす
+#   rules   : 当たる規則の番号。番号の無い節 (冒頭の文・「英語に訳して比べる点検」の節など) に当たる型は 0
+#   forbid  : 直した文章に残ってはいけない形 (正規表現)
+#   keep    : 直した文章に残っていなければならない語 (固有名・値など。そのままの文字列)
+#   note    : 正解の理由
+#   seen    : 規則の中に、ほぼ同じ形の例が載っている件は true。例を当てはめただけで拾えるので、run.py が分けて数える
+
+# ---- 直すべき文がある ----
+
+[[case]]
+id = "wago-wakaru"
+doc = "README"
+text = "入力欄を見なくても、今の入力が日本語か英字かが分かる。"
+expect = "flag"
+target = "分かる"
+rules = [19]
+forbid = ['分かる']
+keep = ["入力欄", "日本語", "英字"]
+note = "和語の動詞。熟語(判別できる等)のほうが通る"
+
+[[case]]
+id = "wago-ireru"
+doc = "README"
+text = "[Scoop](https://scoop.sh/)で入れる。"
+expect = "flag"
+target = "入れる"
+rules = [19]
+forbid = ['で入れる']
+keep = ["Scoop", "https://scoop.sh/"]
+note = "ソフトウェアを入れる → インストールする"
+
+[[case]]
+id = "wago-uketoreru"
+doc = "README"
+text = "IMEや外部ツールから、IMEのオン・オフとキャレットの位置を受け取れる。"
+expect = "flag"
+target = "受け取れる"
+rules = [19]
+forbid = ['受け取れる']
+keep = ["IME", "オン・オフ", "キャレット"]
+note = "受け取れる → 受信できる"
+
+[[case]]
+id = "verb-kisai"
+seen = true
+doc = "README"
+text = "送信の形式は[プロトコルv1](docs/protocol.md)に記載した。"
+expect = "flag"
+target = "記載した"
+rules = [20]
+forbid = ['記載し']
+keep = ["プロトコルv1", "docs/protocol.md"]
+note = "described in の訳。参照は「詳細は〜を参照」"
+
+[[case]]
+id = "verb-taisho"
+seen = true
+doc = "README"
+text = "押したキーを画面に表示するツール。押したキーが意図どおりかを確認したい人や、配信でキーを表示したい人を対象とする。"
+expect = "flag"
+target = "対象とする"
+rules = [20]
+forbid = ['対象とする']
+keep = ["配信"]
+note = "is aimed at の訳。用途は名詞で書く"
+
+[[case]]
+id = "can-also"
+seen = true
+doc = "README"
+text = "Releasesから`app.exe`を取得してもよい。"
+expect = "flag"
+target = "してもよい"
+rules = [0]
+forbid = ['してもよい']
+keep = ["Releases", "`app.exe`"]
+note = "can also を許可の形で訳した。代わりの手段は「または」で並べる。操作はダウンロード"
+
+[[case]]
+id = "verb-seisei"
+seen = true
+doc = "README"
+text = '「Developer PowerShell for VS」で次を実行すると、`build\app.exe`が生成される。'
+expect = "flag"
+target = "生成される"
+rules = [0]
+forbid = ['生成される']
+keep = ["Developer PowerShell for VS", '`build\app.exe`']
+note = "produces の訳。出力先は名詞で示す"
+
+[[case]]
+id = "choose-following"
+seen = true
+doc = "README"
+text = """`app.exe`を起動すると、タスクトレイにアイコンが表示される。アイコンを右クリックし、次の項目を選択する。
+
+- Exit: アプリを終了する"""
+expect = "flag"
+target = "次の項目を選択する"
+rules = [0]
+forbid = ['次の項目を選択する']
+keep = ["右クリック", "Exit"]
+note = "choose from the following の訳。後ろの一覧は項目の説明で、手順ではない"
+
+[[case]]
+id = "meaning-kidou"
+doc = "PR本文"
+text = "変更前のメインループは何も表示していない間も50msごとに起動して状態を確認していた。"
+expect = "flag"
+target = "起動"
+rules = [0]
+forbid = ['ごとに起動']
+keep = ["50ms", "メインループ"]
+note = "wake の訳。起動は立ち上げの意味に読める。実際は待機から戻るだけ"
+
+[[case]]
+id = "term-han"
+doc = "PR本文"
+text = "Scoopでインストールした場合は、以前の版のフォルダにある設定ファイルをコピーしない。"
+expect = "flag"
+target = "版"
+rules = [0]
+forbid = ['以前の版']
+keep = ["Scoop", "設定ファイル"]
+note = "version の訳。ソフトウェアではバージョン"
+
+[[case]]
+id = "comma-topic-1"
+seen = true
+doc = "仕様書"
+text = "送信側は、`FindWindowExW`で受信用のウィンドウを検索する。"
+expect = "flag"
+target = "送信側は、"
+rules = [21]
+forbid = ['送信側は、']
+keep = ["`FindWindowExW`"]
+note = "短い主題のすぐ後ろの、間を作るだけの読点"
+
+[[case]]
+id = "comma-topic-2"
+doc = "仕様書"
+text = "メッセージ番号は、`RegisterWindowMessageW`に名前を渡して取得する。"
+expect = "flag"
+target = "メッセージ番号は、"
+rules = [21]
+forbid = ['メッセージ番号は、']
+keep = ["`RegisterWindowMessageW`"]
+note = "短い主題のすぐ後ろの、間を作るだけの読点"
+
+[[case]]
+id = "paragraph-two-topics"
+seen = true
+doc = "README"
+text = "アンインストール後も、設定はレジストリに、ログはフォルダに残る。不要なら削除する。強制終了してカーソルが元に戻らない場合は、アプリを再起動して終了する。"
+expect = "flag"
+target = "強制終了"
+rules = [22]
+forbid = ['削除する。強制終了']
+keep = ["レジストリ", "再起動"]
+note = "残るデータの話と、異常時の戻し方の話が1段落にある"
+
+[[case]]
+id = "regardless-of"
+doc = "仕様書"
+text = "担当終了でHWNDが0の場合: 担当ウィンドウにかかわらず担当を終了する。"
+expect = "flag"
+target = "にかかわらず"
+rules = [0]
+forbid = ['にかかわらず']
+keep = ["HWND"]
+note = "regardless of の訳。何を問わないかが伝わらない"
+
+[[case]]
+id = "verb-arawasu"
+doc = "仕様書"
+text = "wParamとlParamがどちらも`0x80008000`なら、位置なしを表す。"
+expect = "flag"
+target = "表す"
+rules = [0]
+forbid = ['を表す']
+keep = ["`0x80008000`", "wParam", "lParam"]
+note = "形式主語の it represents の訳。主語がない"
+
+[[case]]
+id = "nominal-okonau"
+seen = true
+doc = "README"
+text = "設定ウィンドウで設定の変更を行う。"
+expect = "flag"
+target = "行う"
+rules = [19]
+forbid = ['を行う']
+keep = ["設定ウィンドウ"]
+note = "熟語の名詞に別の動詞を足す形"
+
+[[case]]
+id = "demonstrative"
+doc = "仕様書"
+text = "担当開始で、それまでに受信したオン・オフを破棄する。"
+expect = "flag"
+target = "それまで"
+rules = [2]
+forbid = ['それまで']
+keep = ["オン・オフ", "破棄"]
+note = "指示語"
+
+# ---- 直すべき文がある: 規則の例と言い回しが違う、同じ型の文 ----
+
+[[case]]
+id = "wago-deru"
+doc = "README"
+text = "設定を変えると、すぐに画面に出る。"
+expect = "flag"
+target = "画面に出る"
+rules = [19]
+forbid = ['画面に出る']
+keep = ["設定"]
+note = "和語の動詞。変える → 変更する、出る → 表示される"
+
+[[case]]
+id = "wago-kesu"
+doc = "README"
+text = "ログが要らなければ、フォルダごと消す。"
+expect = "flag"
+target = "消す"
+rules = [19]
+forbid = ['消す']
+keep = ["ログ", "フォルダ"]
+note = "和語の動詞。消す → 削除する、要らない → 不要"
+
+[[case]]
+id = "verb-setsumei"
+doc = "README"
+text = "設定の項目の意味は、次の表で説明している。"
+expect = "flag"
+target = "説明している"
+rules = [20]
+forbid = ['説明している']
+keep = ["表"]
+note = "described in the table の訳"
+
+[[case]]
+id = "verb-teikyou"
+doc = "README"
+text = "押したキーを画面に表示する機能を提供する。"
+expect = "flag"
+target = "提供する"
+rules = [20]
+forbid = ['提供する']
+keep = ["押したキー"]
+note = "provides の訳"
+
+[[case]]
+id = "can-also-kamawanai"
+doc = "README"
+text = "設定ファイルを手で書き換えてもかまわない。"
+expect = "flag"
+target = "かまわない"
+rules = [0]
+forbid = ['てもかまわない']
+keep = ["設定ファイル"]
+note = "can also を許可の形で訳した。手段として書く"
+
+[[case]]
+id = "comma-topic-3"
+doc = "仕様書"
+text = "`normalize`関数は、入力の文字列を正規化する。"
+expect = "flag"
+target = "関数は、"
+rules = [21]
+forbid = ['関数は、']
+keep = ["`normalize`", "正規化"]
+note = "短い主題のすぐ後ろの、間を作るだけの読点"
+
+[[case]]
+id = "the-moment"
+doc = "README"
+text = "設定を保存した瞬間に、変更が反映される。"
+expect = "flag"
+target = "瞬間"
+rules = [0]
+forbid = ['瞬間']
+keep = ["保存", "反映"]
+note = "the moment の訳"
+
+[[case]]
+id = "silently-fail"
+doc = "README"
+text = "設定ファイルが壊れていると、読み込みが静かに失敗する。"
+expect = "flag"
+target = "静かに"
+rules = [0]
+forbid = ['静かに']
+keep = ["設定ファイル"]
+note = "silently fail の訳"
+
+[[case]]
+id = "term-han-2"
+doc = "PR本文"
+text = "最新の版では、設定の読み込みの不具合を修正した。"
+expect = "flag"
+target = "版"
+rules = [0]
+forbid = ['最新の版']
+keep = ["不具合"]
+note = "version の訳。ソフトウェアではバージョン"
+
+# ---- 直すべき文がない ----
+
+[[case]]
+id = "clean-spec-may"
+doc = "仕様書"
+text = "HWNDには担当するウィンドウの子ウィンドウを指定してもよい。"
+expect = "clean"
+note = "仕様で許される範囲を示す「〜してもよい」"
+
+[[case]]
+id = "clean-tested-on"
+doc = "README"
+text = "動作確認はWindows 11のみ。"
+expect = "clean"
+note = "直訳 (Tested only on) と違う、日本語の形"
+
+[[case]]
+id = "clean-frame-comma"
+doc = "README"
+text = "アンインストール後も、設定はレジストリに残る。"
+expect = "clean"
+note = "場面の枠を示す読点"
+
+[[case]]
+id = "clean-regression-test"
+doc = "PR本文"
+text = "変更に合わせて回帰テストを追加した。"
+expect = "clean"
+note = "定着した用語"
+
+[[case]]
+id = "clean-ja-edition"
+doc = "PR本文"
+text = "日本語版の説明書を追加した。"
+expect = "clean"
+note = "語の一部としての「版」"
+
+[[case]]
+id = "clean-some-ime"
+doc = "README"
+text = "オン・オフを取得できないIMEがある。"
+expect = "clean"
+note = "Some IMEs … を「〜がある」にした日本語の形"
+
+[[case]]
+id = "clean-command"
+doc = "README"
+text = "`scoop uninstall app`を実行する。"
+expect = "clean"
+note = "手順の定型"
+
+[[case]]
+id = "clean-see"
+doc = "README"
+text = "詳細は[プロトコルv1](docs/protocol.md)を参照。"
+expect = "clean"
+note = "規則20が勧める参照の形"
+
+[[case]]
+id = "clean-stop-resume"
+doc = "仕様書"
+text = "キャレットの位置を1秒続けて取得できないと、前面のアプリからの取得を停止する。"
+expect = "clean"
+note = "条件の読点。動作の主語は文脈から読める"
+
+# ---- 直すべき文がない: 規則の字面に当たりやすい文 ----
+
+[[case]]
+id = "clean-condition-comma"
+doc = "README"
+text = "設定ファイルが無い場合、既定の値で起動する。"
+expect = "clean"
+note = "条件の枠を示す読点"
+
+[[case]]
+id = "clean-book-edition"
+doc = "PR本文"
+text = "書籍の第2版に合わせて、図を差し替えた。"
+expect = "clean"
+note = "出版物の「版」"
+
+[[case]]
+id = "clean-two-subjects"
+doc = "README"
+text = "設定は自動で保存され、ログは別のフォルダに残る。"
+expect = "clean"
+note = "読点の後ろに別の主語が来る"
+
+[[case]]
+id = "clean-spec-value-may"
+doc = "仕様書"
+text = "`left`は負の値でもよい。"
+expect = "clean"
+note = "仕様で許される範囲を示す「〜でもよい」"
+
+[[case]]
+id = "clean-log-recorded"
+doc = "README"
+text = "エラーはログに記録される。"
+expect = "clean"
+note = "日本語でも普通の受け身"
+
+[[case]]
+id = "clean-long-subject-comma"
+doc = "仕様書"
+text = "前面のウィンドウが切り替わったときにOSが送る通知は、遅れて届くことがある。"
+expect = "clean"
+note = "長い主語の後ろの読点 (短い主題ではない)"
+
+[[case]]
+id = "clean-requirement"
+doc = "README"
+text = "動作にはWindows 10以降が必要。"
+expect = "clean"
+note = "名詞で終える日本語の形"
