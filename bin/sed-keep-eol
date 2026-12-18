@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# sed -i that keeps each file's line endings.
+#
+#   sed-keep-eol [sed options] <script> <file>...
+#   sed-keep-eol [sed options] -e <script> [-e <script>...] <file>...
+#
+# Git Bash's `sed -i` writes every line of a CRLF file with LF, the lines it did not change too. This takes the same
+# arguments as `sed -i` (`-i` itself may be given or left out), notes each file's line endings before, runs sed, and
+# writes a file that was CRLF back as CRLF. A file that mixes CRLF and LF is left untouched and named: no rule says
+# which ending its lines should get. For each file it prints the line endings and how many lines changed, so a
+# substitution that matched nothing shows.
+#
+# Exit code: sed's; 1 when sed succeeded but a file was left out for mixed endings; 64 for a wrong call.
+set -u
+
+me=sed-keep-eol
+usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+[ $# -gt 0 ] || usage
+command -v unix2dos >/dev/null 2>&1 || { echo "$me: unix2dos not found" >&2; exit 64; }
+
+# Split the arguments as sed reads them: options (kept in order), the script when no -e/-f gives one, the files.
+opts=(); files=(); has_script=0; in_place=0; only_files=0
+while [ $# -gt 0 ]; do
+  arg=$1; shift
+  if [ "$only_files" -eq 1 ]; then files+=("$arg"); continue; fi
+  case $arg in
+    --) only_files=1 ;;
+    -i*|--in-place|--in-place=*) in_place=1; opts+=("$arg") ;;
+    --expression=*|--file=*) has_script=1; opts+=("$arg") ;;
+    -e|-f|--expression|--file)
+      [ $# -gt 0 ] || usage
+      has_script=1; opts+=("$arg" "$1"); shift ;;
+    -l|--line-length)
+      [ $# -gt 0 ] || usage
+      opts+=("$arg" "$1"); shift ;;
+    --*) opts+=("$arg") ;;
+    -?*)
+      # Short options in one word (-nE, -ne <script>): e, f and l as the last letter take the next argument.
+      opts+=("$arg")
+      case $arg in *i*) in_place=1 ;; esac
+      case $arg in
+        *e|*f)
+          [ $# -gt 0 ] || usage
+          has_script=1; opts+=("$1"); shift ;;
+        *l)
+          [ $# -gt 0 ] || usage
+          opts+=("$1"); shift ;;
+      esac ;;
+    *)
+      if [ "$has_script" -eq 0 ]; then has_script=1; opts+=("$arg"); else files+=("$arg"); fi ;;
+  esac
+done
+[ "$has_script" -eq 1 ] && [ ${#files[@]} -gt 0 ] || usage
+[ "$in_place" -eq 1 ] || opts=(-i "${opts[@]}")
+
+# crlf, lf or mixed: by the count of CR against the count of LF. (Counted as bytes: Git Bash's grep drops a CR at
+# the end of a pattern, so `grep -c $'\r$'` counts every line.)
+endings() {
+  local all crlf
+  all=$(tr -cd '\n' < "$1" | wc -c)
+  crlf=$(tr -cd '\r' < "$1" | wc -c)
+  if [ "$crlf" -eq 0 ]; then echo lf; elif [ "$crlf" -eq "$all" ]; then echo crlf; else echo mixed; fi
+}
+
+keep=$(mktemp -d) || exit 1
+trap 'rm -rf "$keep"' EXIT
+run=(); kinds=(); left_out=0; n=0
+for file in "${files[@]}"; do
+  if [ ! -f "$file" ]; then echo "$me: $file: no such file" >&2; exit 64; fi
+  kind=$(endings "$file")
+  if [ "$kind" = mixed ]; then
+    echo "$me: $file: CRLF and LF mixed, left untouched (edit it with the Edit tool)"
+    left_out=1
+    continue
+  fi
+  cp -- "$file" "$keep/$n" || exit 1
+  run+=("$file"); kinds+=("$kind"); n=$((n + 1))
+done
+[ ${#run[@]} -gt 0 ] || exit 1
+
+sed "${opts[@]}" -- "${run[@]}"
+status=$?
+
+for i in "${!run[@]}"; do
+  file=${run[$i]}
+  [ -f "$file" ] || { echo "$me: $file: gone after sed"; continue; }
+  if [ "${kinds[$i]}" = crlf ]; then unix2dos -q -- "$file"; label="CRLF kept"; else label="LF"; fi
+  # A changed line shows on both sides of the diff, an added or a removed one on one side: the larger count.
+  delta=$(diff --strip-trailing-cr -- "$keep/$i" "$file")
+  new=$(grep -c '^>' <<< "$delta"); old=$(grep -c '^<' <<< "$delta")
+  changed=$(( new > old ? new : old ))
+  if [ "$changed" -eq 0 ]; then
+    echo "$me: $file: $label, no line changed"
+  else
+    echo "$me: $file: $label, $changed line(s) changed"
+  fi
+done
+[ "$status" -ne 0 ] && exit "$status"
+exit "$left_out"

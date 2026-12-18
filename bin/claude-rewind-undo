@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Undo a Claude Code rewind that restored code over other sessions' work.
+# See claude-rewind-undo.py for usage (`claude-rewind-undo -h` prints it).
+# -I: do not import modules from the current directory; -X utf8: UTF-8 I/O on Windows.
+exec python -I -X utf8 "$(dirname "$(readlink -f "$0")")/claude-rewind-undo.py" "$@"
