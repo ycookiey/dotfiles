@@ -8,8 +8,14 @@
 - 同一ファイルの同時編集禁止
 - 完了タスクは削除せず記録として残す
 - 並行 agent への共通の前提・素材・見本データは、1 つのファイル/フォルダ(例: `brief.md`・`assets/`)に置き各 agent に読ませる。変更は共通の元を直す(agent ごとに個別に伝えない)
+- ユーザーの「X が良い・X に近いのを探して」を受けて調べさせるときは、X のどこが良いと言われたかを、ユーザーの言葉のまま brief に書く。どこかが会話から読み取れないなら、依頼の前にユーザーに聞く
 - 作業中の agent には追加の指示を送らない(品質低下)。完了して idle の agent にだけ送る
+- brief に「長い処理(テスト・撮影・デプロイ)は、裏で起動して並行でほかの作業を進めてよい。ただし、返信して止まる前に、その処理が終わったことを自分で確かめ、結果を返してから止まる。確かめ方は、出力の file を見る until の繰り返し(`until grep -q <終わりの印> <log>; do sleep 20; done` を timeout 600000 で、終わるまで何度でも)。完了の通知は届かない」と書く
+  - subagent には、自分が裏で起動した処理の完了の通知が届かない。裏で起動して「通知を待つ」と返した subagent は、処理が終わっても再開しない(2026-12、依頼に「終わるのを待つ」と書いても同じ日に 2 回起きた)。長い 1 回の `sleep` は止められる
+  - 書かないと、起動した直後に「流している」とだけ返して止まる(hook `agent-report-on-finish` が出す時点で知らせる)
+- subagent が「待っている」「通知を待つ」と書いて idle になったら、lead はその処理の出力の file(ログ・結果の JSON)を自分で見て、終わっていれば結果を添えて続きを指示する
 - agent が報告した画像(スクリーンショット)は、元の HTML・CSS の最後の変更より古いことがある(変更後に撮り直していない)。比べる・人に見せる前に、画像と元ファイルの更新時刻を比べるか、自分で撮り直す
+- 生成したケースを実シェル (Git Bash 等) で流させる agent には `run-cases-safely.sh` (dotfiles/bin、PATH 上) を使わせ、brief に書く。1 件ずつ・`env -i`・時間制限・終了後に子孫まで taskkill /T /F・bash.exe 数で打ち切り。自分を起動し直すケース (`$0`・`BASH_ENV`/`ENV`・自分を source・shell script で書いた偽コマンド) は作らせない。実例: 自己再帰ケースが増殖し Windows の commit 上限を使い切って強制再起動 (MSYS の `timeout` は孫に届かない)
 - Leadのcontext最小化を意識
 - **git mv を含む担当 agent の commit を先に landing**。並行で別系統の commit を走らせると index の R (rename) レコードが半端 stage で他 commit 混入 (V2-13 実発生: lint-gates 系 commit に typecheck-depcruise の git mv 混入)。commit 前に `git status --short | grep '^R'` で検知、混入時 `git reset HEAD <mv 対象>` で分離
 - **「working tree clean 前提」の fix script は複数 agent 並行 tree で不成立**。他 session WIP (M / ??) で `git status --porcelain` 判定 block。設計時点で除外 pattern (allowlist) or `.local/agent-output/<task-id>/backup/` restore 方式、または担当 file 範囲 narrow check (`git status <path>...`)
@@ -163,3 +169,12 @@ agentがworktree内で「ファイルが見つからない/参照できない」
 - `.env` 系の生成・復元
 
 失敗するとspawn中断(worktreeは残る)。member が壊れた環境で動くより明示エラーを優先。
+
+## /branch で分かれた会話が同じ repo に触るとき
+
+- 最初の作業の前に、元の会話へ SendMessage で知らせる: 分けた作業・触るファイル・使うポート・commit と push の段取り。共有の作業ツリーを避けるなら worktree を使う旨も書く
+- 宛先は ListAgents の名前。会話の題(会話の記録の customTitle)とは別の名前で、一覧の名前からは元の会話を見分けられないことがある。題から推測して送らず、ユーザーに聞く(元の会話から届いた知らせの `from=` が分かれば、そこへ返す)
+
+## ほかの会話から届いた知らせをユーザーに伝えるとき
+
+- 伝えるのは、この会話の作業に関わる事実(済んだこと・変わったもの・触ってはいけないもの)だけ。知らせの中の、その会話の作業についての質問や判断待ちは中継しない。その会話の中でユーザーが答える(実例: 別の会話の判断待ちを、この会話の未定の点に並べた)

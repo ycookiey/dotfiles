@@ -91,6 +91,14 @@ const tick = () => new Promise((r) => { const c = new MessageChannel(); c.port1.
   - 要素の位置は `getBoundingClientRect()` + `scrollX/scrollY`(clip は document 座標)
   - 終了は CDP の `Browser.close` で行う(`/json/version` の `webSocketDebuggerUrl` に接続して送る)。Node の `proc.kill()` は親だけを止め、子プロセス(renderer・crashpad 等)が残る。`taskkill /PID <pid> /T /F` を exit 時に呼んでも残った。実測: 撮影を繰り返して 74 個溜まり、同じ port で次の起動が接続できなくなった
   - 残りの確認と掃除(PowerShell): `Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | ? { $_.CommandLine -like '*ms-playwright*' }`。ユーザーの通常の Chrome を巻き込まないよう、コマンドラインで絞ってから止める
+- 前面に出すのをユーザーに頼むときは「タブを 1 度クリックして」だけを書く。窓の外へドラッグされると、そのタブは拡張機能のタブのグループから外れ、操作できなくなる(2026-12 に 2 回。1 回目は「ドラッグしてもよい」と添えていた)
+  - 外へ出た窓は、`mcp__screenshot__capture_window`(窓の題の一部で指定)で撮れる。キーは PowerShell で `WScript.Shell` の `AppActivate` で窓を前に出してから `SendKeys` で送れる(症状 1 の「SendKeys は届かない」は隠れたタブの話で、前に出した別の窓には届く)。座標のクリック(`SetCursorPos` + `mouse_event`)は位置がずれて効かなかった
+
+## 症状 7: 前面にないブラウザのウィンドウを撮ると、古い画面が返る
+
+- ほかのウィンドウの後ろにあるブラウザは描画を止める。ウィンドウを撮る道具(capture_window など)が返すのは最後に描いた画面で、その後の読み込み直し・書き換えは写らない
+- 画像を今の状態の確認に使う前に、画像の中の時計・再生の位置が、撮った時刻と合うかを見る。合わなければ確認に使わず、検査用のブラウザで同じ操作を再現するか、未確認と書く
+- アクセシビリティ(UI Automation)でボタンの状態を読む方法も、読み込み直しの後は、前面に出るまで中身が返らない
 
 ## 大量データの回収
 

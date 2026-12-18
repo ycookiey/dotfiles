@@ -95,7 +95,7 @@ Invoke-RestMethod -Uri "http://127.0.0.1:8080/v1/chat/completions" -Method Post 
 | 罠 | 対処 |
 |---|---|
 | **`-np` 未指定でスロット 4 分割** | `-c 131072` でも 1 req は 40960 しか使えない。**`-np 1` 必須** |
-| **VRAM 超過が無言で RAM に退避** | NVIDIA の Windows ドライバの仕様。起動は成功するが速度が壊滅する。起動ログの `CUDA0 KV buffer size` と `model buffer size` の合計が VRAM 量を超えていないか確認する |
+| **VRAM 超過が無言で RAM に退避** | NVIDIA の Windows ドライバの仕様。起動は成功するが速度が壊滅する。起動ログの `CUDA0 KV buffer size` と `model buffer size` の合計が VRAM 量を超えていないか確認する。実行中の確かめ方は windows-desktop.md の「GPU の VRAM が溢れる」 |
 | **chat template 持ちモデルが対話 TUI に入る** | `llama-cli` は `-no-cnv` 非対応で詰み。非対話は **`llama-completion -no-cnv`** か `llama-bench` |
 | **`Get-ChildItem` の Length が書き込み中は 0** | 大きいファイルの DL 進捗は `[System.IO.File]::Open(...).Length` で見る |
 | **`run_in_background` はセッション終了で道連れ** | 長時間の DL は `Start-Process -WindowStyle Hidden -PassThru` で切り離す |

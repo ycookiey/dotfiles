@@ -30,6 +30,7 @@ reviewer / researcher / general-purpose 系 subagent の返す report は多く�
 - 30 行超の agent report
 - Multi-item deliverable(finding list、TODO list、比較表など)= 反映 tool call が予測できないもの
 - 過去 web fetch した外部 spec / 論文 excerpt(再取得コスト大)
+- 外部の原典(論文の PDF・仕様のページ)を subagent に読ませる調査では、原典を保存するフォルダを指示に入れる。保存させないと、出典を確かめ直すときに取得し直しになる
 - Cross-session で共有したい状態記録
 - 「後で見直す」と自分が判断した任意情報
 
@@ -43,6 +44,7 @@ reviewer / researcher / general-purpose 系 subagent の返す report は多く�
 
 1. Agent report 受領
 2. **受領直後**に scratchpad へ file write(順序を逆にしない)
+   - 報告を別の形(一覧・ページ・表)に移したら、元の報告の節ごとに行の数を照らす。移さない行は、移さない理由を書く(直す案のある行だけに絞り、一致した行・確かめられなかった行を落とした例がある)
 3. Reflection / prioritization
 4. 個別 finding 反映(commit ごとに `git add file:line` 明示)
 5. 反映後、scratchpad の該当 finding に status update(fixed / skipped / deferred)

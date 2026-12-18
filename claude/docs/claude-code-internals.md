@@ -21,6 +21,12 @@
 - `grep -a -o -E ".{300}<環境変数名や識別子>.{600}" ~/.local/bin/claude.exe`
 - minify 後の関数名が別の処理と衝突する (同名の別関数がヒット)。周辺の文脈で同一性を確認してから結論する
 
+## `claude -p` に作業を任せるとき (2026-12 実測)
+
+- 作業場所の外のファイルは読めない。`~/.claude/docs/` などを読ませるなら `--add-dir <dir>` を付ける(付けないと、読もうとして拒否され、読まずに作業を続ける)
+- 何を読んだか・どの道具を使ったかを後で確かめるなら `--output-format stream-json --verbose` で記録する(既定の text では最終の返答しか残らない)
+- CLAUDE.md を読ませない条件は `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` と `--setting-sources ""` で作れる(`--bare` は API キーの認証だけになる)
+
 ## transcript で実測検証
 
 - auto-compact の記録: jsonl の `compactMetadata` (`trigger:"auto"`, `preTokens`)
@@ -44,6 +50,12 @@
 - 置き場: `~/.claude*/file-history/<session の id>/<path の hash>@v<N>`。Claude の編集の区切りごとに、その時の作業ツリーのバイトのまま(CRLF なら CRLF)。同じ file を見ている複数の session に同じ写しが並ぶ
 - 探し方: `find ~/.claude*/file-history -type f -mmin -<分> -size +<下限>k -size -<上限>k | xargs grep -l '<file に必ずある文字列>'`(全部を grep すると数分かかる)。時刻で並べ、壊す前で最も新しいものを採る
 - 戻す前に確かめる: 改行を揃えて(`tr -d '\r'`)HEAD の版と diff し、差分が他の変更として覚えている量と合うか、写しの時刻より後にその file の commit がないかを見る。合えば `cp` で戻し、`git diff --stat` で元の差分の量に戻ったことを確かめる
+- 巻き戻し(Esc 2 回・`/rewind`)の「Restore code」を含む選択肢は、その session が編集したことのある全ての file を古い控えで上書きする。同じ作業ツリーを使う他 session が後からその file に書いた分(commit 済みの内容も作業ツリーからは)消える。長く続いた session ほど範囲が広い(実例: 追跡 500 file 超の session で、2 つの repo の 20 file が戻った)
+  - 気づき方: 多数の file の更新時刻が同じ秒に揃い、`.git` の中は無変更で、内容が HEAD より古い。hook の規則や CLAUDE.md が戻ると、hook の文面や決まりが途中から古い版になる
+  - どの session かの絞り方: 全 session の transcript で、その時刻の tool の操作に書き戻すものが無ければ、harness の操作(巻き戻し)を疑う。その時刻の直前に入力があり、直後に `file-history-snapshot` が記録された session が候補
+  - 戻し方: `claude-rewind-undo`(dotfiles の `bin/`)。巻き戻した session の transcript にある直前の `file-history-snapshot` が、各 file のその時点の控えの名前を持つ。`list` で記録を選び、`diff` で控えと今の内容が違う file(影響の範囲)を見て、`restore --window <巻き戻しの時刻の前後>` で、その時刻に書かれた file だけを戻す(後から編集された file は飛ばす。予行が既定で、`--apply` で書く)
+  - 戻した後、巻き戻しから復旧までの間に他 session が古い決まり・hook の下で作業していたことを伝える
+- file のチェックポイントを切る設定(`CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING=1`、`fileCheckpointingEnabled: false`)は、巻き戻しのメニューから「Restore code」の 2 つだけでなく「Summarize from here」「Summarize up to here」も消し、「Restore conversation」だけになる(v2.1.319 実測。公式 docs は、失うのはコードの復元だけと書く)
 
 ## settings 変更の反映確認
 
@@ -79,4 +91,9 @@
 - 選択肢の description は、その質問のどの選択肢にも preview が無いときだけ出る
 - preview は出るが、回答後は見返せない
 - 返信の途中 (tool の呼び出しの前) の本文は出ないことがある。長さ・tool の有無では再現が安定しない。返信の最後の本文は出る
+  - 出なかった本文は、会話の記録 (jsonl) にも残らないことがある (thinking の行だけがあった。実測)。記録を読んで本文を拾う仕組み (hook 等) は、その本文を拾えない
+- 画面を `wezterm cli get-text` で読んで状態を判定するとき:
+  - 入力欄は、横罫線 2 本に挟まれた `❯` で始まる行。質問 (AskUserQuestion)・権限の確認・フォルダの信頼の確認が出ている間は、この形が無い (選択肢の `❯ 1. …` は罫線に挟まれない)
+  - 入力欄が shell モードのときは `!` の後に no-break space (U+00A0) が描かれる。通常の空白で照合すると外れるので、置き換えてから比べる
+  - 質問や確認が出ている間に `send-text` で送った文字は、選択にも回答にも使われず捨てられた (数字を含めても。実測)
 - 長い説明は ysidepaney の note に出し、質問の文には要点と題 (skill ysidepaney、guard askuser-label-guard)
