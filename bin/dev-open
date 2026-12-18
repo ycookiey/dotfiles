@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Show a page of a local dev server, sending a tab that already shows it there instead of opening
+# another (with vite-tab-relay.mjs). See dev-open.py.
+# -I: do not import modules from the current directory; -X utf8: UTF-8 I/O on Windows.
+exec python -I -X utf8 "$(dirname "$(readlink -f "$0")")/dev-open.py" "$@"

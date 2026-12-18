@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Watch a long background job through its log and exit when something needs attention. A background command notifies
+# the session only when it exits, so a job that hangs never notifies; run this next to the job, in the background too.
+#
+#   watch-run <log> <max-quiet-minutes> <done-regex> [fail-regex]
+#
+# Exits, printing the reason and the last lines of the log, when
+#   - a line matches fail-regex (exit 1)
+#   - a line matches done-regex (exit 0)
+#   - the log has not changed for max-quiet-minutes (exit 2)
+#   - WATCH_RUN_LONG_MINUTES is set and the job still runs after that many minutes (exit 3)
+# Choose max-quiet-minutes longer than the longest normal silence of the job. Lines already matching fail-regex when
+# the watch starts are ignored. WATCH_RUN_POLL sets the seconds between checks (default 30).
+#
+# WATCH_RUN_LONG_MINUTES wakes the session while the job still runs, so it can measure the progress and decide to keep
+# waiting or to stop and make the job faster. Each such wake is added to ~/.claude/logs/long-tasks.jsonl. For a Claude
+# Code background task, watch its output file with done-regex '^\[exited with code' (the line the task ends with).
+set -u
+if [ $# -lt 3 ]; then
+  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2
+  exit 64
+fi
+log=$1; quiet=$(( $2 * 60 )); done_re=$3; fail_re=${4:-}; poll=${WATCH_RUN_POLL:-30}
+long=${WATCH_RUN_LONG_MINUTES:-}
+start=$(date +%s)
+count_fail() { [ -n "$fail_re" ] && [ -f "$log" ] && grep -Ec "$fail_re" "$log" || echo 0; }
+old_fail=$(count_fail)
+finish() { echo "[watch-run] $2 ($(date +%H:%M:%S))"; tail -n 5 "$log" 2>/dev/null | cut -c1-200; exit "$1"; }
+# One JSON line per long job, for looking back at what is often slow.
+note_long() {
+  local dir="$HOME/.claude/logs"
+  mkdir -p "$dir" 2>/dev/null || return 0
+  printf '{"at":"%s","kind":"background","minutes":%s,"log":"%s"}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$long" "$(printf '%s' "$log" | sed 's/\\/\\\\/g; s/"/\\"/g')" >>"$dir/long-tasks.jsonl"
+}
+while :; do
+  sleep "$poll"
+  last=$start
+  if [ -f "$log" ]; then
+    [ "$(count_fail | tail -n 1)" -gt "$(echo "$old_fail" | tail -n 1)" ] && finish 1 "failure line in the log"
+    grep -Eq "$done_re" "$log" && finish 0 "done"
+    last=$(date -r "$log" +%s)
+  fi
+  if [ -n "$long" ] && [ $(( $(date +%s) - start )) -ge $(( long * 60 )) ]; then
+    note_long
+    finish 3 "still running after $long minutes: measure the progress, then keep waiting or stop and make it faster"
+  fi
+  [ $(( $(date +%s) - last )) -gt "$quiet" ] && finish 2 "no change for $(( quiet / 60 )) minutes"
+done

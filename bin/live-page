@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Serve a folder of pages so an open page reloads by itself when a file changes. See live-page.py.
+# -I: do not import modules from the current directory; -X utf8: UTF-8 I/O on Windows.
+exec python -I -X utf8 "$(dirname "$(readlink -f "$0")")/live-page.py" "$@"

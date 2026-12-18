@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Open a PDF in SumatraPDF without taking the focus from the window in front.
+# If a SumatraPDF window already shows the file, do nothing: SumatraPDF reloads a file changed on disk when its window
+# next gets the focus, so a build that overwrites the same file name needs no new window.
+#
+# usage: open-pdf-bg FILE.pdf [--page N] [--min]
+#   --page N  open at page N
+#   --min     minimize the SumatraPDF window after opening (with tabs on, the window holds the other tabs too)
+#
+# Limits: "already shows" is read from the window title, which names only the active tab; a file open in a background
+# tab is opened again (SumatraPDF then switches to its tab). SumatraPDF takes the focus for an instant before it is
+# given back.
+set -euo pipefail
+
+file="" page=0 min=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --page) page="$2"; shift 2 ;;
+    --min) min=(-Min); shift ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    *) file="$1"; shift ;;
+  esac
+done
+[ -n "$file" ] || { echo "usage: open-pdf-bg FILE.pdf [--page N] [--min]" >&2; exit 2; }
+[ -f "$file" ] || { echo "open-pdf-bg: no such file: $file" >&2; exit 1; }
+
+# the scoop shim would stay as a second process; start the real exe
+exe="$HOME/scoop/apps/sumatrapdf/current/SumatraPDF.exe"
+[ -f "$exe" ] || exe=$(command -v SumatraPDF.exe || command -v sumatrapdf || true)
+[ -n "$exe" ] || { echo "open-pdf-bg: SumatraPDF not found" >&2; exit 1; }
+
+here=$(dirname "$(readlink -f "$0")")
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(cygpath -w "$here/open-pdf-bg.ps1")" \
+  -File "$(cygpath -w "$(readlink -f "$file")")" -Exe "$(cygpath -w "$exe")" -Page "$page" "${min[@]}"
