@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>予約サイトと店のチャットでの見え方(絵コンテ)</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%2323242a'/><text x='32' y='44' font-size='30' font-weight='700' text-anchor='middle' fill='white' font-family='system-ui,sans-serif'>SB</text></svg>">
+<!--
+  目的: 予約サイトの担当者に、予約から店への知らせまでの流れで、利用者と店のスタッフの画面に何が出るかを確認してもらう。
+
+  A storyboard made from the template of the skill "storyboard". Edit only the
+  data block at the bottom (STORY: title, lead, legend, people, scenes) and the
+  style block "screens of the topic"; the engine above it draws everything.
+  The first line of this comment is the purpose (who is to check what); check
+  each scene against it before adding it. Comments are developer notes: the
+  copy that is published has none (scripts/strip.py).
+  Parts (parts/*.js, parts/*.css) add kinds of picture; remove the <link> and
+  <script> of a part the storyboard does not use.
+-->
+<style>
+  :root {
+    --paper: #f3f1ec; --ink: #23242a; --muted: #5f626a; --line: #d9d5cc;
+    --chg-red: #f23f43; --focus: #3a6fd8;
+    --nav-w: 244px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.6 "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif; }
+  .page { max-width: 1240px; margin: 0 auto; padding: 40px 24px 80px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .lead { color: var(--muted); margin: 0; }
+  [hidden] { display: none !important; }
+
+  details > summary { cursor: pointer; color: var(--muted); font-size: 13px; list-style: none; }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before { content: "› "; display: inline-block; transition: transform .15s; }
+  details[open] > summary::before { transform: rotate(90deg); }
+  @media (prefers-reduced-motion: reduce) { details > summary::before { transition: none; } }
+  .legend { margin: 12px 0 0; }
+  .legend ul { margin: 6px 0 0; padding: 12px 16px 12px 32px; background: #fff; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
+  .legend li { margin: 4px 0; }
+  .sample-chg { display: inline-block; vertical-align: middle; background: #fff; border-radius: 4px; padding: 0 8px; font-size: 13px; outline: 2px solid var(--chg-red); outline-offset: -2px; }
+
+  /* ---- the scene list: fixed on the left at PC width, at the top on narrow screens ---- */
+  .nav { display: none; }
+  .toc { margin: 16px 0 0; padding: 12px 16px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+  .toc ol, .nav ol { list-style: none; margin: 0; padding: 0; }
+  .toc a, .nav a { display: flex; align-items: baseline; gap: 8px; color: var(--ink); text-decoration: none; padding: 3px 6px; border-radius: 4px; font-size: 13px; line-height: 1.45; }
+  .toc a .n, .nav a .n { font: 700 11px/1 ui-monospace, Consolas, monospace; color: var(--muted); flex: none; width: 18px; }
+  .toc a .t, .nav a .t { flex: 1; }
+  .nav a:hover, .toc a:hover { background: #ebe7de; }
+  .nav a.now { background: var(--ink); color: #fff; }
+  .nav a.now .n { color: #cfd0d4; }
+  @media (min-width: 1180px) {
+    .toc { display: none; }
+    .nav { display: flex; flex-direction: column; gap: 10px; position: fixed; top: 0; left: 0; bottom: 0; width: var(--nav-w); padding: 34px 12px 16px; background: #ebe7de; border-right: 1px solid var(--line); overflow-y: auto; }
+    .nav .navhead { font-size: 12px; font-weight: 700; color: var(--muted); margin: 4px 6px 0; }
+    .page { margin-left: var(--nav-w); max-width: calc(100% - var(--nav-w)); padding-left: 32px; padding-right: 32px; }
+  }
+
+  /* ---- a scene: number and title, one line, 詳しく, the frames ---- */
+  .scene { margin-top: 40px; padding-top: 20px; border-top: 2px solid var(--line); scroll-margin-top: 16px; }
+  .scene-head { display: flex; align-items: baseline; gap: 10px; }
+  .scene-head .no { font: 700 13px/1 ui-monospace, "Cascadia Mono", Consolas, monospace; color: #fff; background: var(--ink); border-radius: 4px; padding: 4px 7px; flex: none; }
+  .scene-head h2 { font-size: 18px; margin: 0; }
+  .scene .line { margin: 4px 0 0; font-size: 15px; }
+  .scene .more { margin: 4px 0 0; }
+  .scene .more p, .scene .more ul { margin: 4px 0 0; max-width: 64em; font-size: 14px; color: #3a3c42; }
+  .scene .more ul { padding-left: 1.5em; }
+  .scene .more li { margin: 2px 0 0; }
+  .views { min-width: 0; margin-top: 12px; }
+  .viewcap { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 13px; margin: 0 0 6px; }
+  .viewcap .when { font-weight: 700; }
+  .person { display: inline-flex; align-items: center; gap: 6px; border-radius: 12px; padding: 1px 10px 1px 3px; font-size: 13px; font-weight: 700; color: #fff; background: var(--c); }
+  .person i { width: 18px; height: 18px; border-radius: 50%; background: rgba(255, 255, 255, 0.25); display: grid; place-items: center; font-style: normal; font-size: 11px; }
+
+  /* ---- tabs: above the scene (the whole scene changes) or above one frame (only that frame changes) ---- */
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 2px; }
+  .tabs button { font: inherit; font-size: 14px; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 18px; padding: 4px 14px; cursor: pointer; }
+  .tabs button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .tabs button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .cell > .ftabs { margin: 0 0 8px; }
+
+  /* ---- the frames: left to right in the order they happen, an arrow before each but the first ---- */
+  .frames { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px 0; }
+  .frame { display: flex; align-items: flex-start; max-width: 100%; min-width: 0; }
+  .arrow { flex: none; width: 40px; align-self: center; text-align: center; color: var(--muted); font-size: 24px; line-height: 1; }
+  .frame.first .arrow { display: none; }
+  .cell { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+  .frame:not(.first) .cell { max-width: calc(100% - 40px); }
+  .view { min-width: 0; width: var(--w, auto); max-width: 100%; }
+
+  /* ---- lanes: one action, then what happens to different people at the same time.
+     Stacked: one lane under the other, the fork as a line of text and each lane
+     headed by whom it happens together with. Side by side (.wide, set by the
+     engine when every lane's widest picture fits): a drawn fork from the action's
+     frame to the person tag of each lane's first frame. ---- */
+  .split { margin-top: 4px; }
+  .fork { position: relative; }
+  .fork svg { display: none; position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
+  .fork-text { margin: 12px 0 0; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .lanes { display: flex; flex-direction: column; gap: 36px; margin-top: 12px; }
+  .lane { min-width: 0; }
+  .lane-head { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+  .split.wide .fork { height: 48px; }
+  .split.wide .fork svg { display: block; }
+  .split.wide .fork-text { display: none; }
+  .split.wide .lanes { flex-direction: row; gap: 24px; margin-top: 4px; }
+  .split.wide .lane-head { display: none; }
+  .split.wide .lane .frames { flex-direction: column; flex-wrap: nowrap; align-items: center; }
+  .split.wide .lane .frame { flex-direction: column; align-items: center; }
+  .split.wide .lane .arrow { transform: rotate(90deg); margin: 0 0 12px; }
+  .split.wide .lane .frame:not(.first) .cell { max-width: 100%; }
+
+  /* ---- what changed from the scene before: a plain red frame, no label ---- */
+  .chg { position: relative; outline: 2px solid var(--chg-red); outline-offset: 3px; border-radius: 4px; }
+  .gone { display: block; }
+
+  /* ---- built-in kinds of picture ---- */
+  /* img: a photo (a screenshot), red frames placed in % of the photo */
+  .shot { position: relative; width: fit-content; max-width: 100%; }
+  .shot img { display: block; width: var(--w); max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 2px 10px rgba(0, 0, 0, .18); }
+  .shot .fr { position: absolute; outline: 2px solid var(--chg-red); outline-offset: 2px; border-radius: 4px; }
+  /* text: a screen that is only text (a mail, a notification) */
+  .textview { background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 2px 10px rgba(0, 0, 0, .08); font-size: 14px; line-height: 1.6; }
+  .textview .tv-head { padding: 8px 14px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  .textview .tv-body { padding: 10px 14px 12px; }
+  .textview .tv-body p { margin: 0 0 6px; }
+  .textview .tv-body p:last-child { margin-bottom: 0; }
+
+  /* On a PC, kinds with zoom (.z) are drawn at 0.8, so two frames sit side by side
+     with the arrow between them; the line above the picture keeps its size.
+     Alone in its row (.solo), a kind with stretch (.st) is drawn at full size and
+     as wide as the row allows (up to 960px). Keep 1000px and 0.8 in step with
+     PC_MIN and PC_ZOOM in the engine. */
+  @media (min-width: 1000px) {
+    .view.z { zoom: 0.8; }
+    .view.z > .viewcap { zoom: 1.25; }
+    .frame.solo { width: 100%; }
+    .frame.solo .cell { flex: 1 1 auto; }
+    .frame.solo .view.st { zoom: 1; width: min(100%, 960px); }
+    .frame.solo .view.st > .viewcap { zoom: 1; }
+  }
+
+  @media (max-width: 640px) {
+    .page { padding: 28px 12px 60px; }
+    h1 { font-size: 19px; }
+    /* The frames go down the page: the arrow points down, above each frame. */
+    .frame { flex-direction: column; align-items: stretch; width: 100%; }
+    .arrow { transform: rotate(90deg); margin: 0 0 12px; }
+    .cell, .frame:not(.first) .cell, .view { width: auto; max-width: 100%; }
+  }
+</style>
+<style>
+  /* ---- screens of the topic: the CSS of the pictures drawn as HTML (kind html).
+     Replace with the topic's own; the class names here are the example's. ---- */
+  .web { position: relative; background: #fff; color: #222; border-radius: 12px; overflow: hidden; box-shadow: 0 2px 10px rgba(0, 0, 0, .15); font-size: 14px; line-height: 1.6; }
+  .web .bar { background: #2f5d50; color: #fff; font-size: 13px; font-weight: 700; padding: 10px 14px; }
+  .web .pad { padding: 14px 16px 16px; }
+  .web h3 { font-size: 17px; margin: 0 0 10px; }
+  .web .lb { color: #666; font-size: 12px; }
+  .web .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid #e3e3e3; }
+  .web .fld { border: 1px solid #c9c9c9; border-radius: 6px; padding: 6px 10px; margin: 2px 0 10px; }
+  .web .btn { display: inline-block; border: 1px solid #2f5d50; color: #2f5d50; border-radius: 6px; padding: 6px 16px; font-weight: 700; }
+  .web .btn.primary { background: #2f5d50; color: #fff; }
+  .web .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+  .web .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; font-size: 13px; margin-bottom: 12px; }
+  .web .cal span { padding: 6px 0; border-radius: 4px; background: #eef3f1; }
+  .web .cal .on { background: #2f5d50; color: #fff; }
+  .web .cal .off { background: none; color: #bbb; }
+  .web .slot { display: inline-block; border: 1px solid #2f5d50; color: #2f5d50; border-radius: 16px; padding: 2px 12px; margin: 4px 4px 0 0; font-size: 13px; }
+  .web .slot.on { background: #2f5d50; color: #fff; }
+  .web .state { color: #b4691f; font-weight: 700; }
+</style>
+<link rel="stylesheet" href="parts/chat.css">
+</head>
+<body>
+<nav class="nav" aria-label="場面の一覧">
+  <div class="navhead">場面</div>
+  <ol id="nav-list"></ol>
+</nav>
+<div class="page">
+  <h1 id="title"></h1>
+  <p class="lead" id="lead"></p>
+  <details class="legend" id="legend">
+    <summary>絵の見方</summary>
+    <ul id="legend-list"></ul>
+  </details>
+  <nav class="toc" aria-label="場面の一覧"><ol id="toc"></ol></nav>
+  <main id="scenes"></main>
+</div>
+
+<script>
+// ---- the engine: draws STORY (no need to edit) ----------------------------------
+// The class names here are read by the scripts of the skill (shoot.py,
+// extract_text.py); see references/data.md before renaming any.
+const SB = (() => {
+  const PC_MIN = 1000   // keep in step with @media (min-width: 1000px)
+  const PC_ZOOM = 0.8   // keep in step with .view.z { zoom: 0.8 }
+  const LANE_GAP = 24   // keep in step with .split.wide .lanes { gap }
+  const kinds = {}
+  let people = {}
+
+  // A kind of picture: width (px, or a function of the view), zoom (drawn at
+  // PC_ZOOM on a PC), stretch (alone in its row: as wide as the row), render(view).
+  const kind = (name, spec) => { kinds[name] = spec }
+  const kindOf = (v) => v.kind || (v.img ? "img" : v.text !== undefined ? "text" : "html")
+
+  kind("html", { width: 390, render: (v) => v.html })
+  kind("img", {
+    width: (v) => v.w || 390,
+    render: (v) => {
+      const w = v.w || 390
+      const frames = (v.frames || []).map(([x, y, fw, fh]) => `<span class="fr" style="left:${(x / w) * 100}%;top:${(y / v.h) * 100}%;width:${(fw / w) * 100}%;height:${(fh / v.h) * 100}%"></span>`).join("")
+      return `<div class="shot"><img src="${v.img}" width="${w}" height="${v.h}" alt="${v.alt || ""}">${frames}</div>`
+    },
+  })
+  kind("text", {
+    width: 360,
+    render: (v) => `<div class="textview">${v.head ? `<div class="tv-head">${v.head}</div>` : ""}<div class="tv-body">${[].concat(v.text).map((p) => `<p>${p}</p>`).join("")}</div></div>`,
+  })
+
+  // A place where something was removed: the red frame alone, as tall as it was.
+  const gone = (h = 28) => `<div class="chg gone" style="height:${h}px"></div>`
+
+  // The line above a picture: whose screen, then when.
+  const capHtml = (v) => {
+    const p = people[v.person]
+    const tag = p ? `<span class="person" style="--c:${p.color}"><i>${p.letter}</i>${p.name}視点</span>` : ""
+    return `<p class="viewcap">${tag}<span class="when">${p ? "・" : ""}${v.when || ""}</span></p>`
+  }
+  const viewHtml = (v) => {
+    const name = kindOf(v)
+    const k = kinds[name]
+    if (!k) throw new Error(`unknown kind of picture: ${name}`)
+    const w = v.width ?? (typeof k.width === "function" ? k.width(v) : k.width)
+    const zoom = v.zoom ?? (typeof k.zoom === "function" ? k.zoom(v) : !!k.zoom)
+    const stretch = v.stretch ?? (typeof k.stretch === "function" ? k.stretch(v) : !!k.stretch)
+    return `<div class="view k-${name}${zoom ? " z" : ""}${stretch ? " st" : ""}" style="--w:${w}px" data-w="${w}">${capHtml(v)}<div class="pic${v.chg ? " chg" : ""}">${k.render(v)}</div></div>`
+  }
+
+  const tabAttr = (tab) => ` data-tab="${tab ?? ""}"`
+  // A frame; with alts, a frame whose picture is switched by the tabs just above it.
+  const frameHtml = (v) => {
+    let body = viewHtml(v)
+    if (v.alts) {
+      const bar = `<div class="tabs ftabs" role="group" aria-label="切り替え">${v.alts.map((a, j) => `<button type="button" data-alt="${j}" aria-pressed="${j === 0}">${a.label}</button>`).join("")}</div>`
+      body = bar + v.alts.map((a, j) => `<div class="alt" data-alt="${j}"${j ? " hidden" : ""}>${viewHtml({ ...v, ...a, alts: undefined })}</div>`).join("")
+    }
+    return `<div class="frame"${tabAttr(v.tab)}><span class="arrow" aria-hidden="true">→</span><div class="cell">${body}</div></div>`
+  }
+  // The frames without a lane in a row, then, when some views carry a lane, the
+  // fork and one column per lane (in the order the lanes first appear).
+  const framesHtml = (views) => {
+    const row = `<div class="frames trunk">${views.filter((v) => !v.lane).map(frameHtml).join("")}</div>`
+    const keys = [...new Set(views.filter((v) => v.lane).map((v) => v.lane))]
+    if (!keys.length) return row
+    const lanes = keys.map((k) => `<div class="lane" data-name="${people[k] ? people[k].name : k}"><p class="lane-head"><span class="with"></span></p><div class="frames">${views.filter((v) => v.lane === k).map(frameHtml).join("")}</div></div>`).join("")
+    return `${row}<div class="split"><div class="fork" aria-hidden="true"><svg></svg><p class="fork-text"></p></div><div class="lanes">${lanes}</div></div>`
+  }
+
+  // desc: one paragraph, or a list of them; a list inside the list is drawn as bullets.
+  const descHtml = (desc, attr = "") => (desc === undefined ? [] : [].concat(desc)).map((d) =>
+    Array.isArray(d) ? `<ul${attr}>${d.map((x) => `<li>${x}</li>`).join("")}</ul>` : `<p${attr}>${d}</p>`).join("")
+
+  const shown = (el) => !el.closest("[hidden]")
+  // Lanes side by side when every lane's widest picture fits next to the others.
+  const layoutLanes = (scene) => {
+    const split = scene.querySelector(".split")
+    if (!split || split.hidden) return
+    const pc = matchMedia(`(min-width: ${PC_MIN}px)`).matches
+    const lanes = [...split.querySelectorAll(".lane")].filter((l) => !l.hidden)
+    const needs = lanes.map((l) => Math.max(0, ...[...l.querySelectorAll(".view")].filter(shown).map((v) => Number(v.dataset.w) * (pc && v.classList.contains("z") ? PC_ZOOM : 1))))
+    needs.forEach((n, i) => { lanes[i].style.flex = `1 1 ${n}px` })
+    const need = needs.reduce((a, b) => a + b, 0) + LANE_GAP * (lanes.length - 1)
+    split.classList.toggle("wide", lanes.length > 1 && split.clientWidth >= need)
+  }
+  // The drawn fork (side by side only): down from the middle of the last frame
+  // before the lanes, across, and an arrow down to each lane's first person tag.
+  const drawFork = (scene) => {
+    const fork = scene.querySelector(".fork")
+    if (!fork) return
+    const svg = fork.querySelector("svg")
+    const from = [...scene.querySelectorAll(".trunk > .frame")].filter((f) => !f.hidden).pop()
+    if (!from || getComputedStyle(svg).display === "none") { svg.innerHTML = ""; return }
+    const box = fork.getBoundingClientRect()
+    const mid = (r) => r.left + r.width / 2 - box.left
+    const view = [...from.querySelectorAll(".view")].find(shown)
+    const x0 = mid(view.getBoundingClientRect())
+    const xs = [...scene.querySelectorAll(".lane")].filter((l) => !l.hidden)
+      .map((lane) => [...lane.querySelectorAll(".frame .viewcap .person")].find(shown)).filter(Boolean)
+      .map((h) => mid(h.getBoundingClientRect()))
+    const h = box.height, bar = 18, head = 7
+    const left = Math.min(x0, ...xs), right = Math.max(x0, ...xs)
+    svg.setAttribute("viewBox", `0 0 ${box.width} ${h}`)
+    svg.innerHTML = `<path d="M${x0} 0V${bar}M${left} ${bar}H${right}${xs.map((x) => `M${x} ${bar}V${h - head}`).join("")}" fill="none" stroke="var(--muted)" stroke-width="2" stroke-linecap="round"/>${
+      xs.map((x) => `<path class="tip" d="M${x - 6} ${h - head - 1}L${x} ${h}L${x + 6} ${h - head - 1}Z" fill="var(--muted)"/>`).join("")}`
+  }
+  const layout = (scene) => { layoutLanes(scene); drawFork(scene) }
+
+  // After a tab changes: the first frame shown in each row has no arrow; a frame
+  // alone in a row (not a lane) may take the row's width; lanes without a frame
+  // in this tab are hidden, and the words of the fork name the lanes shown.
+  const refresh = (scene) => {
+    scene.querySelectorAll(".frames").forEach((row) => {
+      const on = [...row.children].filter((f) => f.classList.contains("frame") && !f.hidden)
+      on.forEach((f, n) => f.classList.toggle("first", n === 0))
+      on.forEach((f) => f.classList.toggle("solo", on.length === 1 && !row.closest(".lane")))
+    })
+    const split = scene.querySelector(".split")
+    if (split) {
+      const lanes = [...split.querySelectorAll(".lane")]
+      lanes.forEach((l) => { l.hidden = !l.querySelector(".frames > .frame:not([hidden])") })
+      const on = lanes.filter((l) => !l.hidden)
+      split.hidden = !on.length
+      const names = on.map((l) => l.dataset.name)
+      split.querySelector(".fork-text").textContent = `↓ ここから下は、${names.join("と")}に同時に起きる`
+      on.forEach((l) => { l.querySelector(".with").textContent = `${names.filter((n) => n !== l.dataset.name).join("・")}の画面と同時に起きる` })
+    }
+    layout(scene)
+  }
+
+  const listItem = (s, no) => `<li><a href="#${s.id}" data-id="${s.id}"><span class="n">${no}</span><span class="t">${s.title}</span></a></li>`
+
+  const draw = (story) => {
+    people = story.people || {}
+    document.title = story.title.replace(/<[^>]*>/g, "")
+    document.getElementById("title").innerHTML = story.title
+    document.getElementById("lead").innerHTML = story.lead || ""
+    const legend = story.legend || []
+    document.getElementById("legend-list").innerHTML = legend.map((x) => `<li>${x}</li>`).join("")
+    document.getElementById("legend").hidden = !legend.length
+    const root = document.getElementById("scenes")
+    story.scenes.forEach((s, i) => {
+      const no = String(i + 1).padStart(2, "0")
+      document.getElementById("toc").insertAdjacentHTML("beforeend", listItem(s, no))
+      document.getElementById("nav-list").insertAdjacentHTML("beforeend", listItem(s, no))
+      const tabs = s.tabs || []
+      const tabBar = tabs.length ? `<div class="tabs stabs" role="group" aria-label="切り替え">${tabs.map((t, k) => `<button type="button" data-k="${k}" aria-pressed="${k === 0}">${t.label}</button>`).join("")}</div>` : ""
+      const lines = [s.line ? `<p class="line">${s.line}</p>` : "", ...tabs.map((t, k) => (t.line ? `<p class="line"${tabAttr(k)}>${t.line}</p>` : ""))].join("")
+      const descs = [descHtml(s.desc), ...tabs.map((t, k) => descHtml(t.desc, tabAttr(k)))].join("")
+      root.insertAdjacentHTML("beforeend", `<section class="scene" id="${s.id}">
+        <div class="scene-head"><span class="no">${no}</span><h2>${s.title}</h2></div>
+        ${tabBar}${lines}
+        ${descs ? `<details class="more"><summary>詳しく</summary>${descs}</details>` : ""}
+        <div class="views">${framesHtml(s.views)}</div>
+      </section>`)
+    })
+
+    story.scenes.forEach((s) => {
+      const el = document.getElementById(s.id)
+      const setTab = (k) => {
+        el.querySelectorAll(".stabs button").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.k) === k)))
+        el.querySelectorAll("[data-tab]").forEach((x) => { x.hidden = x.dataset.tab !== "" && Number(x.dataset.tab) !== k })
+        refresh(el)
+      }
+      el.querySelectorAll(".stabs button").forEach((b) => b.addEventListener("click", () => setTab(Number(b.dataset.k))))
+      el.querySelectorAll(".ftabs").forEach((bar) => {
+        const cell = bar.closest(".cell")
+        bar.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+          bar.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)))
+          cell.querySelectorAll(":scope > .alt").forEach((a) => { a.hidden = a.dataset.alt !== b.dataset.alt })
+          layout(el)
+        }))
+      })
+      setTab(0)
+      // Measured again when the width changes (in the next frame, so the class
+      // change does not feed back into the same observation).
+      const split = el.querySelector(".split")
+      if (split) new ResizeObserver(() => requestAnimationFrame(() => layout(el))).observe(split)
+    })
+
+    // The scene now in view is marked in the fixed list.
+    const navLinks = [...document.querySelectorAll(".nav a")]
+    const seen = new Map()
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((en) => seen.set(en.target.id, en.isIntersecting ? en.boundingClientRect.top : null))
+      const visible = [...seen].filter(([, top]) => top !== null).sort((a, b) => a[1] - b[1])
+      if (visible.length) navLinks.forEach((a) => a.classList.toggle("now", a.dataset.id === visible[0][0]))
+    }, { rootMargin: "-15% 0px -55% 0px" })
+    document.querySelectorAll(".scene").forEach((s) => observer.observe(s))
+  }
+
+  return { kind, draw, gone }
+})()
+</script>
+<script src="parts/chat.js"></script>
+<script>
+// ==== the data: edit from here ====================================================
+// The example: a reservation site, where a customer books a table and the shop's
+// staff get the booking in their chat. Fictional people and shop.
+const { gone } = SB
+const { mention } = Chat
+
+// Whose screen a picture is: one colour per person on every scene.
+const PEOPLE = {
+  sakura: { name: "さくら", color: "#c2571a", letter: "さ" },
+  yamada: { name: "山田", color: "#2f6db5", letter: "山" },
+}
+// The authors of chat messages (part chat): bot: true adds the app tag.
+Chat.user("予約bot", { color: "#1e1f22", letter: "予", bot: true })
+Chat.user("yamada_shop", { color: "#2f6db5", letter: "山" })
+
+// Screens of the reservation site (kind html, phone width).
+const SITE = (body) => `<div class="web"><div class="bar">レストラン みどり ― 席の予約</div><div class="pad">${body}</div></div>`
+const CAL = SITE(`<h3>日時を選ぶ</h3>
+  <div class="lb">12月</div>
+  <div class="cal"><span class="off">14</span><span class="off">15</span><span>16</span><span>17</span><span>18</span><span>19</span><span class="on">20</span></div>
+  <div class="lb">20日(土)の空いている時間</div>
+  <span class="slot">18:00</span><span class="slot on">19:00</span><span class="slot">20:30</span>
+  <div class="acts"><span class="btn primary">次へ</span></div>`)
+const SLOTS = SITE(`<h3>空いている時間の一覧</h3>
+  <div class="row"><span>12月20日(土) 19:00</span><span class="btn primary">選ぶ</span></div>
+  <div class="row"><span>12月20日(土) 20:30</span><span class="btn">選ぶ</span></div>
+  <div class="row"><span>12月21日(日) 12:00</span><span class="btn">選ぶ</span></div>`)
+const FORM = SITE(`<h3>人数と連絡先</h3>
+  <div class="lb">人数</div><div class="fld">2名</div>
+  <div class="lb">名前</div><div class="fld">さくら</div>
+  <div class="lb">電話番号</div><div class="fld">090-0000-0000</div>
+  <div class="acts"><span class="btn primary">次へ</span></div>`)
+const CONFIRM = SITE(`<h3>予約の内容の確認</h3>
+  <div class="row"><span class="lb">日時</span><span>12月20日(土) 19:00</span></div>
+  <div class="row"><span class="lb">人数</span><span>2名</span></div>
+  <div class="row"><span class="lb">名前</span><span>さくら</span></div>
+  <div class="acts"><span class="btn">戻る</span><span class="btn primary">予約する</span></div>`)
+const DONE = SITE(`<h3>予約を受け付けました</h3>
+  <p>店が確認すると、予約が確定します。確定したら、メールでお知らせします。</p>
+  <div class="row"><span class="lb">状態</span><span class="state">確認待ち</span></div>`)
+// The shop's list of bookings (its admin page); after: さくら's row removed.
+const ADMIN = (after) => `<div class="web"><div class="bar">みどり 管理画面 ― 予約の一覧</div><div class="pad">
+  <div class="row"><span>12月20日(土) 18:00 4名</span><span>確定</span></div>
+  ${after ? gone(41) : '<div class="row"><span>12月20日(土) 19:00 2名 さくら</span><span class="state">確認待ち</span></div>'}
+  <div class="row"><span>12月21日(日) 12:00 3名</span><span>確定</span></div></div></div>`
+
+// The shop's chat: the channel list and the bot's notice of a booking.
+const CHAT_LIST = [{ cat: "店のスタッフ", ch: ["連絡", { n: "予約", on: true }] }]
+const NOTICE = (state) => ({
+  from: "予約bot",
+  time: "18:02",
+  hl: state === "new",
+  text: [mention("スタッフ"), "新しい予約が届きました。"],
+  card: { title: "さくら様 2名", fields: [["日時", "12月20日(土) 19:00〜"], ["電話番号", "090-0000-0000"]], foot: "承認すると、さくら様に確定のメールが届きます。" },
+  sub: state === "approved" ? "承認した人: 山田" : "",
+  buttons: state === "new"
+    ? [["承認する", "primary"], ["断る", "secondary"], ["予約の詳細", "link"]]
+    : [["承認する", "primary", "off"], ["断る", "secondary", "off"], ["予約の詳細", "link"]],
+})
+
+const STORY = {
+  title: "予約サイトと店のチャットでの見え方(絵コンテ)",
+  lead: "場面ごとの、予約サイトと店のチャットの画面。チャットの画面は描いた絵。登場する人物と店は架空。",
+  people: PEOPLE,
+  legend: [
+    "コマは場面の中の画面1枚。起きた順に、左から右へ矢印でつながる。1つの操作で別々の人に同時に起きることは、そのコマから矢印が枝分かれし、人ごとの列になる。",
+    "タブで、どちらか一方だけが起きる場合や、操作する場所が違う場合の画面を切り替える。場面の上にあるタブは場面の全体を、コマのすぐ上にあるタブはそのコマだけを切り替える。",
+    '<span class="sample-chg">予約</span> のような赤い枠は、前の場面から変わった所(新しくできた所・書き換わった所・削除された所)を示す印で、実際の画面には表示されない。',
+    "山田は店のスタッフ。予約botは、予約サイトが店のチャットに知らせを送るbot。",
+  ],
+  scenes: [
+    {
+      id: "reserve",
+      title: "サイトで日時を選んで予約する",
+      line: "さくらが予約サイトで日時と人数を選ぶ → 予約の内容の確認の画面が表示される",
+      desc: [
+        "予約サイトの「席を予約」から、日時・人数・連絡先を入力する。日時は、カレンダーからでも、空いている時間の一覧からでも選べる。",
+        ["日時: 30分ごと。空いていない時間は選べない", "人数: 1〜6名", "電話番号: 店から連絡するときに使う"],
+      ],
+      views: [
+        {
+          person: "sakura", when: "日時を選んでいるところ",
+          alts: [{ label: "カレンダーから選ぶ", html: CAL }, { label: "空いている時間の一覧から選ぶ", html: SLOTS }],
+        },
+        { person: "sakura", when: "人数と連絡先を入力したところ", html: FORM },
+        { person: "sakura", when: "「次へ」を押した直後", html: CONFIRM },
+      ],
+    },
+    {
+      id: "notify",
+      title: "予約すると、さくらと店の両方に知らせが届く",
+      line: "さくらが「予約する」を押す → さくらに受付のメールが届き、同時に店のチャットにbotの知らせが届く",
+      desc: [
+        "「予約する」を押すと、予約は確認待ちになる。さくらには受付のメールが届き、マイページの予約の一覧に追加される。",
+        "同時に、店のチャットの#予約に、botが予約の内容を送る。店のスタッフは、メッセージのボタンで承認するか断る(場面03)。",
+      ],
+      views: [
+        { person: "sakura", when: "確認の画面で「予約する」を押したところ", html: CONFIRM },
+        { person: "sakura", lane: "sakura", when: "押した直後の画面", html: DONE },
+        { person: "sakura", lane: "sakura", when: "届いたメール", chg: true, head: "メール ― レストラン みどり", text: ["件名: ご予約を受け付けました", "さくら様", "12月20日(土) 19:00から2名のご予約を受け付けました。店が確認すると、予約が確定します。"] },
+        { person: "sakura", lane: "sakura", when: "マイページの予約の一覧", img: "assets/mypage.webp", w: 390, h: 218, alt: "マイページの予約の一覧", frames: [[16, 92, 358, 47]] },
+        {
+          person: "yamada", lane: "yamada", when: "知らせが届いたところ",
+          kind: "chat", server: "レストラン みどり", list: CHAT_LIST, channel: "予約",
+          msgs: [{ ...NOTICE("new"), chg: true }], input: "open",
+        },
+      ],
+    },
+    {
+      id: "answer",
+      title: "店が予約を承認するか、断る",
+      tabs: [
+        {
+          label: "承認する",
+          line: "山田が知らせの「承認する」を押す → メッセージの下に「承認した人: 山田」の行が出て、ボタンが押せなくなる",
+          desc: "承認すると、予約は確定し、さくらに確定のメールが届く。同じメッセージの「承認する」をもう一度押すと、押した人にだけ「すでに承認されています。」と表示される。",
+        },
+        {
+          label: "断る",
+          line: "山田が知らせの「断る」を押す → 理由の入力の画面が開く。送ると、予約は取り消され、管理画面の予約の一覧から削除される",
+          desc: [
+            "理由は、さくらへのお断りのメールに記載される。",
+            "送ると、さくらにお断りのメールが届き、さくらの予約は、店の管理画面の予約の一覧から削除される。",
+          ],
+        },
+      ],
+      views: [
+        {
+          person: "yamada", tab: 0, when: "「承認する」を押した後、もう一度押したところ",
+          kind: "chat", server: "レストラン みどり", list: CHAT_LIST, channel: "予約",
+          msgs: [
+            { ...NOTICE("approved"), chgSub: true },
+            { from: "予約bot", time: "18:05", eph: true, chg: true, reply: { from: "予約bot", text: "新しい予約が届きました。" }, text: ["すでに承認されています。"] },
+          ],
+          input: "open",
+        },
+        {
+          person: "yamada", tab: 1, when: "「断る」を押したところ",
+          kind: "chat-form", from: "予約bot", title: "さくら様の予約を断る",
+          fields: [["お断りの理由(さくら様へのメールに記載されます)", "申し訳ありません。20日は貸し切りのため、ご予約をお受けできません。"]],
+          send: "送信",
+        },
+        { person: "yamada", tab: 1, when: "理由を送った後の管理画面", html: ADMIN(true) },
+      ],
+    },
+  ],
+}
+
+SB.draw(STORY)
+</script>
+</body>
+</html>

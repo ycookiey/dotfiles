@@ -1,0 +1,116 @@
+/* Part "chat": a dark chat app window and its input form (see chat.js).
+   Every class starts with cx- so it does not meet the template's own. */
+:root {
+  --cx-bg: #313338; --cx-side: #2b2d31; --cx-ink: #f0f1f3; --cx-sub: #949ba4;
+  --cx-head: #f2f3f5; --cx-accent: #5865f2; --cx-grey: #4e5058;
+  --cx-small: #c7c8ce;
+  --cx-surface: #393943;
+  --cx-edge: rgba(255, 255, 255, 0.06);
+  --cx-link: #7ba5e6;
+  --cx-btn2: rgba(151, 151, 159, 0.12);
+  --cx-chan: #8e9297;
+  --cx-hl: #f0b232;
+}
+.cx, .cx-form-wrap { font-family: "Segoe UI", "Meiryo", "Hiragino Sans", "Noto Sans JP", sans-serif; font-size: 16px; line-height: 1.375; }
+
+/* The window: the channel list at the left, the chat at the right. */
+.cx { display: grid; grid-template-columns: 228px minmax(0, 1fr); border-radius: 8px; overflow: hidden; background: var(--cx-bg); color: var(--cx-ink); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18); }
+.cx.chat-only { grid-template-columns: minmax(0, 1fr); }
+.cx.list-only { grid-template-columns: 260px; width: max-content; max-width: 100%; }
+.cx-side { background: var(--cx-side); display: flex; flex-direction: column; }
+.cx-server { display: flex; align-items: center; gap: 4px; height: 48px; padding: 0 16px; font-weight: 600; color: var(--cx-head); border-bottom: 1px solid #1f2023; }
+.cx-server svg { width: 14px; height: 14px; flex: none; }
+.cx-chlist { padding: 8px 8px 12px; }
+.cx-cat { margin: 18px 0 2px 8px; font-size: 14px; font-weight: 500; color: var(--cx-sub); display: flex; align-items: center; gap: 4px; }
+.cx-cat:first-child { margin-top: 4px; }
+.cx-cat svg { width: 12px; height: 12px; flex: none; }
+.cx-ch { display: flex; align-items: center; gap: 8px; padding: 5px 8px; margin-top: 2px; border-radius: 8px; color: var(--cx-chan); font-weight: 500; white-space: nowrap; overflow: hidden; }
+.cx-ch .ic { flex: none; width: 20px; height: 20px; display: grid; place-items: center; font-size: 22px; line-height: 1; }
+.cx-ch .ic svg { width: 20px; height: 20px; }
+.cx-ch .nm { overflow: hidden; text-overflow: ellipsis; }
+.cx-ch.on { background: #404249; color: #fff; }
+.cx-ch.gone { height: 28px; padding: 0; }
+
+.cx-main { display: flex; flex-direction: column; min-width: 0; }
+.cx-top { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 16px; border-bottom: 1px solid #26272b; color: var(--cx-head); font-weight: 600; min-width: 0; }
+.cx-top .h { color: var(--cx-chan); font-size: 26px; line-height: 1; font-weight: 400; }
+.cx-msgs { padding: 0 0 16px; flex: 1; }
+
+/* One message: avatar 40px, the text from 72px. */
+.cx-m { display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: 16px; padding: 2px 16px 4px; margin-top: 17px; position: relative; }
+/* A message that mentions the viewer: a tint and a bar at the left. */
+.cx-m.hl { background: rgba(240, 178, 50, 0.08); }
+.cx-m.hl::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--cx-hl); }
+/* A line only the presser sees: a blue tint and a blue line at the left. */
+.cx-m.eph { background: rgba(88, 101, 242, 0.05); box-shadow: inset 2px 0 0 var(--cx-accent); }
+/* The red frame round a whole message: inside its row, 6px in from the edges. */
+.cx-m.chg { outline-offset: -6px; padding-top: 12px; padding-bottom: 12px; border-radius: 6px; }
+.cx-av { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; font-weight: 700; color: #fff; }
+.cx-who { display: flex; align-items: center; flex-wrap: wrap; line-height: 22px; padding-right: 64px; }
+.cx-who .nm { color: var(--cx-head); font-weight: 500; margin-right: 8px; }
+.cx-who .t { color: var(--cx-sub); font-size: 12px; }
+.cx-tag { display: inline-block; background: var(--cx-accent); color: #fff; font-size: 12px; font-weight: 500; border-radius: 4px; padding: 0 4px; line-height: 16px; vertical-align: 1px; }
+.cx-who .cx-tag { margin: 0 8px 0 -4px; }
+/* The line above a reply: a bent line from the avatar, the replied author and the start of the replied text. */
+.cx-reply { grid-column: 2; position: relative; display: flex; align-items: center; gap: 4px; min-width: 0; height: 18px; margin: 2px 0; font-size: 14px; line-height: 18px; white-space: nowrap; }
+.cx-reply::before { content: ""; position: absolute; left: -37px; top: 9px; width: 33px; height: 13px; border-left: 2px solid var(--cx-grey); border-top: 2px solid var(--cx-grey); border-top-left-radius: 6px; }
+.cx-reply .mini { flex: none; width: 16px; height: 16px; border-radius: 50%; color: #fff; font-size: 8px; font-weight: 700; display: grid; place-items: center; }
+.cx-reply .cx-tag { flex: none; }
+.cx-reply .rn { flex: none; color: #b5bac1; font-weight: 500; }
+.cx-reply .rt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cx-body { word-break: break-word; }
+.cx-body p { margin: 0; }
+.cx-body b { color: var(--cx-head); }
+.cx-sub { color: var(--cx-small); font-size: 14px; line-height: 19px; }
+.cx-quote { display: block; border-left: 4px solid var(--cx-grey); border-radius: 4px; padding: 0 8px 0 12px; margin: 2px 0; }
+.cx-edited { color: var(--cx-sub); font-size: 10px; margin-left: 4px; }
+.cx-mention { background: rgba(88, 101, 242, 0.3); color: #c9cdfb; border-radius: 3px; padding: 0 2px; font-weight: 500; }
+/* The red frame round the line under the text and the buttons only. */
+.cx-zone { margin-top: 4px; padding: 2px 4px 4px; margin-left: -4px; }
+.cx-zone > .cx-sub { margin-top: 0; }
+
+/* A card: as wide as its text, up to 520px. */
+.cx-card { margin-top: 4px; width: fit-content; max-width: 520px; background: var(--cx-surface); border: 1px solid var(--cx-edge); border-left: 4px solid var(--cx-hl); border-radius: 4px; padding: 8px 16px 16px 12px; font-size: 14px; line-height: 18px; color: #dbdee1; }
+.cx-card .ct { color: var(--cx-head); font-size: 16px; line-height: 22px; font-weight: 600; margin-top: 2px; }
+.cx-card .cf { margin-top: 8px; }
+.cx-card .cf .k { color: var(--cx-head); font-weight: 600; margin-bottom: 2px; }
+.cx-card .foot { margin-top: 8px; font-size: 12px; line-height: 16px; font-weight: 500; }
+
+.cx-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.cx-btn { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 8px; color: #fff; font-size: 14px; font-weight: 500; line-height: 1; white-space: nowrap; }
+.cx-btn.primary { background: var(--cx-accent); }
+.cx-btn.secondary, .cx-btn.link { background: var(--cx-btn2); color: var(--cx-head); }
+.cx-btn.link svg { width: 16px; height: 16px; }
+.cx-btn.off { opacity: 0.5; }
+.cx-eph-foot { margin-top: 4px; color: #b5bac1; font-size: 12px; line-height: 16px; }
+.cx-eph-foot svg { width: 16px; height: 16px; vertical-align: -4px; margin-right: 4px; }
+.cx-eph-foot .lnk { color: var(--cx-link); }
+
+.cx-input { display: flex; align-items: center; gap: 16px; margin: 0 10px 12px; border-radius: 8px; background: var(--cx-surface); padding: 11px 16px; color: #80848e; }
+.cx-input svg { flex: none; width: 24px; height: 24px; color: #b5bac1; }
+/* One line: what does not fit ends in … rather than wrapping. */
+.cx-input.locked { display: block; background: #2b2d31; color: var(--cx-sub); text-align: center; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* The input form a bot opens (kind chat-form), over the dimmed window. */
+.cx-form-wrap { background: #0f0f11; border-radius: 8px; padding: 28px 16px; box-shadow: 0 2px 10px rgba(0, 0, 0, .18); }
+.cx-form { width: 480px; max-width: 100%; margin: 0 auto; background: var(--cx-surface); border-radius: 12px; box-shadow: 0 0 0 1px var(--cx-edge), 0 8px 24px rgba(0, 0, 0, .5); color: var(--cx-ink); padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+.cx-form .mh { position: relative; display: flex; align-items: flex-end; gap: 12px; padding-right: 48px; font-size: 24px; line-height: 32px; font-weight: 700; color: #fff; text-wrap: balance; }
+.cx-form .mh .ic { flex: none; width: 24px; height: 24px; margin-bottom: 4px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; line-height: 1; }
+.cx-form .mh .x { position: absolute; right: -4px; top: -4px; width: 24px; height: 24px; color: #b5bac1; }
+.cx-form .warn { display: flex; gap: 8px; align-items: flex-start; background: #4c4039; border: 1px solid #5e5446; border-radius: 8px; padding: 12px; font-size: 14px; line-height: 18px; font-weight: 500; color: #fff; }
+.cx-form .warn svg { flex: none; width: 16px; height: 16px; margin-top: 1px; }
+.cx-form .ml { font-size: 16px; font-weight: 500; color: #fff; margin-bottom: 8px; }
+.cx-form .ta { background: #35363b; border: 1px solid var(--cx-accent); border-radius: 8px; padding: 10px 8px; min-height: 90px; font-size: 16px; line-height: 22px; }
+.cx-form .mf { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.cx-form .cancel, .cx-form .send { display: grid; place-items: center; height: 40px; border-radius: 8px; font-size: 16px; font-weight: 500; color: #fff; }
+.cx-form .cancel { background: var(--cx-btn2); }
+.cx-form .send { background: var(--cx-accent); }
+
+@media (max-width: 640px) {
+  .cx, .cx.list-only { grid-template-columns: minmax(0, 1fr); width: auto; }
+  .cx-side { border-bottom: 1px solid #1f2023; }
+  .cx-m { grid-template-columns: 32px minmax(0, 1fr); column-gap: 10px; padding: 2px 12px 4px; }
+  .cx-reply::before { left: -27px; width: 23px; }
+  .cx-av { width: 32px; height: 32px; font-size: 13px; }
+  .cx-input { margin: 0 12px 12px; }
+}
