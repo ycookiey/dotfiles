@@ -343,6 +343,13 @@ Invoke-Step 'Claude multi-account' {
 # フォント
 Invoke-Step 'Fonts' { & "$ScriptDir\install\fonts.ps1" } 'Fonts install checked'
 
+# WezTerm の予備フォント: HackGen の Nerd Font アイコンを U+FExxxx / U+10xxxx に写す (wezterm/fonts/ に生成)
+Invoke-Step 'Nerd PUA Astral font' {
+    if (!(Get-Command uv -CommandType Application -ea 0)) { throw 'uv not found (install it with install\scoop.ps1)' }
+    uv run "$ScriptDir\install\nerd-pua-astral.py"
+    Assert-ExitCode 'install\nerd-pua-astral.py'
+} 'Nerd PUA Astral font generated'
+
 # Winget アプリ (wingetfile.json)
 # winget.ps1 はアプリの失敗を一覧と再実行コマンドを出して exit 1 で返す。他の手順と同じく失敗として数える
 # (導入済み・再起動で完了する戻り値は winget.ps1 側で失敗に数えない)

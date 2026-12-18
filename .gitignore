@@ -63,3 +63,6 @@ __pycache__/
 
 # Agent team output
 .agent-output/
+
+# install/nerd-pua-astral.py の生成物 (元のフォントのライセンスにより配布しない)
+wezterm/fonts/
