@@ -1,6 +1,9 @@
 local wezterm = require("wezterm")
 local act = wezterm.action
 local session_restore = require("session_restore")
+-- フォーカスがその場で動く操作 (タブ/ペインの切り替え) は after で包み、ysidepaney に知らせる
+local ysidepaney_focus = require("ysidepaney_focus")
+local after = ysidepaney_focus.after
 
 -- wezterm cli の実行ファイル。GUI と同じフォルダの本体を直接呼び、scoop の shim を経由する
 -- 分のプロセス起動を省く。見つからなければ PATH 上の wezterm に任せる
@@ -203,6 +206,40 @@ local function swap(delta)
   end)
 end
 
+-- 今のタブの n 番目 (1 始まり、tab:panes() の並び) のペインへ移る。ズーム中は、移った先をズームする
+-- (ActivatePaneByIndex はズーム中、フォーカスだけを移し、表示は元のペインのままになる)
+local function activate_pane_number(n)
+  return wezterm.action_callback(function(window, pane)
+    local target, zoomed = nil, false
+    for _, info in ipairs(window:active_tab():panes_with_info()) do
+      if info.is_zoomed then zoomed = true end
+      if info.index == n - 1 then
+        if info.is_active then return end
+        target = info.pane
+      end
+    end
+    if not target then return end
+    if zoomed then window:perform_action(act.SetPaneZoomState(false), pane) end
+    target:activate()
+    if zoomed then window:perform_action(act.SetPaneZoomState(true), target) end
+  end)
+end
+
+-- 番号の表示 (PaneSelect) で 10 番目以降のペインに付く英字。z は使わない
+-- (番号の表示中の Alt+Z を、ズームの切り替えに残すため)
+local PANE_LETTERS = "abcdefghijklmnopqrstuvwxy"
+
+-- 10 番目以降のペインへの切替。Alt+英字はほかの操作に使っているので、Ctrl+Alt+Shift+英字で受ける。
+-- AutoHotkey (autohotkey/wezterm.ahk) が、番号の表示中の Alt+英字をこのキーに変えて送る
+local pane_letter_keys = {}
+for i = 1, #PANE_LETTERS do
+  pane_letter_keys[i] = {
+    key = PANE_LETTERS:sub(i, i),
+    mods = "CTRL|ALT|SHIFT",
+    action = after(activate_pane_number(9 + i)),
+  }
+end
+
 -- 現在のペインを新規タブに分離
 local split_pane_to_tab = wezterm.action_callback(function(window, pane)
   pane:move_to_new_tab()
@@ -211,8 +248,8 @@ end)
 return {
   keys = {
     -- タブ/ペイン統合ナビゲーション
-    { key = "Tab", mods = "CTRL", action = navigate(1) },
-    { key = "Tab", mods = "SHIFT|CTRL", action = navigate(-1) },
+    { key = "Tab", mods = "CTRL", action = after(navigate(1)) },
+    { key = "Tab", mods = "SHIFT|CTRL", action = after(navigate(-1)) },
     -- タブ新規作成 (default_prog で開き、cwd は現在ペインから引き継ぐ)
     { key = "t", mods = "CTRL", action = act.SpawnTab("CurrentPaneDomain") },
     -- 新規ウィンドウ
@@ -264,10 +301,10 @@ return {
     -- ペインを閉じる
     { key = "x", mods = "ALT", action = act({ CloseCurrentPane = { confirm = true } }) },
     -- ペイン移動 (Alt+矢印。Alt+hjkl は nvim の編集操作用に解放)
-    { key = "LeftArrow", mods = "ALT", action = act.ActivatePaneDirection("Left") },
-    { key = "RightArrow", mods = "ALT", action = act.ActivatePaneDirection("Right") },
-    { key = "UpArrow", mods = "ALT", action = act.ActivatePaneDirection("Up") },
-    { key = "DownArrow", mods = "ALT", action = act.ActivatePaneDirection("Down") },
+    { key = "LeftArrow", mods = "ALT", action = after(act.ActivatePaneDirection("Left")) },
+    { key = "RightArrow", mods = "ALT", action = after(act.ActivatePaneDirection("Right")) },
+    { key = "UpArrow", mods = "ALT", action = after(act.ActivatePaneDirection("Up")) },
+    { key = "DownArrow", mods = "ALT", action = after(act.ActivatePaneDirection("Down")) },
     -- ペインズーム
     { key = "z", mods = "ALT", action = act.TogglePaneZoomState },
     -- 前回の WezTerm の窓・タブ・ペインと Claude Code の会話を復元
@@ -280,22 +317,36 @@ return {
     -- デバッグオーバーレイ
     { key = "L", mods = "SHIFT|CTRL", action = act.ShowDebugOverlay },
     -- タブ切替 Ctrl + 数字
-    { key = "1", mods = "CTRL", action = act.ActivateTab(0) },
-    { key = "2", mods = "CTRL", action = act.ActivateTab(1) },
-    { key = "3", mods = "CTRL", action = act.ActivateTab(2) },
-    { key = "4", mods = "CTRL", action = act.ActivateTab(3) },
-    { key = "5", mods = "CTRL", action = act.ActivateTab(4) },
-    { key = "6", mods = "CTRL", action = act.ActivateTab(5) },
-    { key = "7", mods = "CTRL", action = act.ActivateTab(6) },
-    { key = "8", mods = "CTRL", action = act.ActivateTab(7) },
-    { key = "9", mods = "CTRL", action = act.ActivateTab(-1) },
+    { key = "1", mods = "CTRL", action = after(act.ActivateTab(0)) },
+    { key = "2", mods = "CTRL", action = after(act.ActivateTab(1)) },
+    { key = "3", mods = "CTRL", action = after(act.ActivateTab(2)) },
+    { key = "4", mods = "CTRL", action = after(act.ActivateTab(3)) },
+    { key = "5", mods = "CTRL", action = after(act.ActivateTab(4)) },
+    { key = "6", mods = "CTRL", action = after(act.ActivateTab(5)) },
+    { key = "7", mods = "CTRL", action = after(act.ActivateTab(6)) },
+    { key = "8", mods = "CTRL", action = after(act.ActivateTab(7)) },
+    { key = "9", mods = "CTRL", action = after(act.ActivateTab(-1)) },
+    -- ペイン切替 Alt + 数字 (今のタブの中。順番は、タブバーのそのタブに並ぶペインのタイトルの左からの順。ズーム中は移った先をズーム)
+    { key = "1", mods = "ALT", action = after(activate_pane_number(1)) },
+    { key = "2", mods = "ALT", action = after(activate_pane_number(2)) },
+    { key = "3", mods = "ALT", action = after(activate_pane_number(3)) },
+    { key = "4", mods = "ALT", action = after(activate_pane_number(4)) },
+    { key = "5", mods = "ALT", action = after(activate_pane_number(5)) },
+    { key = "6", mods = "ALT", action = after(activate_pane_number(6)) },
+    { key = "7", mods = "ALT", action = after(activate_pane_number(7)) },
+    { key = "8", mods = "ALT", action = after(activate_pane_number(8)) },
+    { key = "9", mods = "ALT", action = after(activate_pane_number(9)) },
+    -- 各ペインに番号を重ねて表示し、押した番号のペインへ移る (番号は Alt + 数字 と同じ。ズームは解ける)
+    { key = "0", mods = "ALT", action = act.PaneSelect({ alphabet = "123456789" .. PANE_LETTERS }) },
 
     -- コマンドパレット
     { key = "p", mods = "SHIFT|CTRL", action = act.ActivateCommandPalette },
     -- 設定再読み込み
     { key = "r", mods = "SHIFT|CTRL", action = act.ReloadConfiguration },
     -- ペインサイズ調整モード
-    { key = "s", mods = "ALT", action = act.ActivateKeyTable({ name = "resize_pane", one_shot = false }) },
+    { key = "S", mods = "ALT|SHIFT", action = act.ActivateKeyTable({ name = "resize_pane", one_shot = false }) },
+    -- 10 番目以降のペインへの切替 (表の最後の要素なので、全部が展開される)
+    table.unpack(pane_letter_keys),
   },
   -- キーテーブル
   key_tables = {

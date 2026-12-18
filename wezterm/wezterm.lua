@@ -99,7 +99,12 @@ config.default_cwd = [[C:\Main\Project]]
 
 ----------------------------------------------------
 -- フォント設定
-config.font = wezterm.font('HackGen Console NF')
+-- Nerd PUA Astral: Nerd Font の私用領域のアイコンを U+FExxxx / U+10xxxx に写した予備フォント
+-- (install/nerd-pua-astral.py が wezterm/fonts/ に生成する。無ければ使われないだけ)
+-- 予備フォントのアイコンは 1 マスに収まる大きさで描かれる (HackGen の md- アイコンと同程度)。
+-- scale で拡大すると下にずれるので、拡大しない
+config.font_dirs = { wezterm.config_dir .. '/fonts' }
+config.font = wezterm.font_with_fallback({ 'HackGen Console NF', 'Nerd PUA Astral' })
 config.font_size = 12.0
 
 ----------------------------------------------------
@@ -225,24 +230,26 @@ end)
 -- 通常左クリック: 選択範囲があれば確定、なければハイパーリンクを開く
 -- mouse_reporting=true 版はアプリ(reedline等)がマウスを掴んでいる時用。
 -- これがないと SHIFT+クリックでしか開けない (WezTermのbypass_mouse_reporting_modifiers仕様)。
+-- クリックで pane を移ったときに ysidepaney に知らせるため、どちらも ysidepaney_focus.after で包む。
+local ysidepaney_focus = require("ysidepaney_focus")
 config.mouse_bindings = {
   {
     event = { Up = { streak = 1, button = "Left" } },
     mods = "NONE",
     mouse_reporting = false,
-    action = wezterm.action_callback(function(window, pane)
+    action = ysidepaney_focus.after(wezterm.action_callback(function(window, pane)
       if window:get_selection_text_for_pane(pane) ~= "" then
         window:perform_action(wezterm.action.CompleteSelection("ClipboardAndPrimarySelection"), pane)
       else
         window:perform_action(wezterm.action.OpenLinkAtMouseCursor, pane)
       end
-    end),
+    end)),
   },
   {
     event = { Up = { streak = 1, button = "Left" } },
     mods = "NONE",
     mouse_reporting = true,
-    action = wezterm.action.OpenLinkAtMouseCursor,
+    action = ysidepaney_focus.after(wezterm.action.OpenLinkAtMouseCursor),
   },
 }
 
@@ -281,7 +288,16 @@ session_restore.setup({
 ----------------------------------------------------
 -- ステータス (update-status のハンドラはここだけに置く)
 ----------------------------------------------------
+-- 窓を切り替えたとき (Alt+Tab 等) に ysidepaney に知らせる
+wezterm.on("window-focus-changed", function(window, pane)
+  -- 別の GUI の窓から戻ったときも書くよう、前回と同じでも書く
+  ysidepaney_focus.write(window, true)
+end)
+
 wezterm.on("update-status", function(window, pane)
+  -- ysidepaney への知らせの補い: キーやクリックを通らない切り替え (閉じた後の移動、タブバーのクリック等)。
+  -- フォーカスの無い窓ではすぐ戻り、番号が変わったときだけ書く
+  ysidepaney_focus.write(window)
   -- 右ステータスに有効なキーテーブルを出す (Alt+S の resize_pane 等)
   local name = window:active_key_table()
   window:set_right_status(name and ("TABLE: " .. name) or "")
