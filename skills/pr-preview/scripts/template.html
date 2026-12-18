@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PR preview: {{TITLE}}</title>
+<!-- GitHub's own Markdown stylesheet (light/dark by prefers-color-scheme): the rules the body gets on github.com -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/github-markdown-css@5.8.1/github-markdown.css">
+<style>
+/*
+  Layout numbers measured on a github.com pull request page (2026-11-30, see SKILL.md):
+  page container max 1280px with 32px side padding; avatar 40px + 16px; comment box;
+  24px gap; sidebar 320px. So the comment box is (window - 464px), at most 816px, and the
+  Markdown body inside it has 16px padding. Font: the same stack as github.com (Mona Sans VF
+  is listed first but was not loaded there, so the system fonts render, as here).
+  Breakpoints follow Primer: sidebar below the main column under 1012px, no avatar under 768px.
+  The breakpoints are container queries on .pp-frame, so the width buttons can simulate windows.
+*/
+:root {
+  --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --subtle: #f6f8fa;
+  --accent: #0969da; --open: #1f883d; --draft: #59636e; --del: #d1242f;
+  --add-bg: #dafbe1; --add-num: #aceebb; --add-x: #aceebb;
+  --del-bg: #ffebe9; --del-num: #ffcecb; --del-x: #ffcecb;
+  --hunk-bg: #ddf4ff; --warn-bg: #fff8c5; --warn-border: #d4a72c; --outer: #e6eaef;
+  --font: "Mona Sans VF", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117; --fg: #f0f6fc; --muted: #9198a1; --border: #3d444d; --subtle: #151b23;
+    --accent: #4493f8; --open: #3fb950; --draft: #656c76; --del: #f85149;
+    --add-bg: rgba(46,160,67,0.15); --add-num: rgba(63,185,80,0.3); --add-x: rgba(46,160,67,0.4);
+    --del-bg: rgba(248,81,73,0.1); --del-num: rgba(248,81,73,0.3); --del-x: rgba(248,81,73,0.4);
+    --hunk-bg: rgba(56,139,253,0.1); --warn-bg: rgba(187,128,9,0.15); --warn-border: rgba(187,128,9,0.4); --outer: #010409;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--outer); color: var(--fg); font-family: var(--font); font-size: 14px; line-height: 1.5; }
+a { color: var(--accent); }
+.pp-bar { background: var(--subtle); border-bottom: 1px solid var(--border); padding: 8px 16px; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; position: sticky; top: 0; z-index: 5; }
+.pp-bar button { font: inherit; padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); cursor: pointer; }
+.pp-bar button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.pp-frame { container-type: inline-size; margin: 0 auto; background: var(--bg); min-height: 100vh; }
+.pp-wrap { max-width: 1280px; margin: 0 auto; padding: 24px 32px; }
+h1.pp-title { font-size: 32px; font-weight: 600; line-height: 1.25; margin: 0 0 8px; word-wrap: break-word; }
+h1.pp-title .pp-num { color: var(--muted); font-weight: 300; }
+.pp-meta-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+.pp-state { display: inline-flex; align-items: center; padding: 0 10px; height: 32px; border-radius: 2em; background: var(--draft); color: #fff; font-weight: 500; font-size: 14px; }
+.pp-branch { font-family: var(--mono); font-size: 12px; padding: 2px 6px; border-radius: 6px; background: var(--hunk-bg); color: var(--accent); }
+.pp-tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--border); margin: 16px 0 24px; overflow-x: auto; }
+.pp-tabs button { font: inherit; background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 16px; color: var(--fg); cursor: pointer; white-space: nowrap; }
+.pp-tabs button[aria-selected="true"] { border-bottom-color: #fd8c73; font-weight: 600; }
+.pp-tabs .pp-count { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: 2em; background: var(--subtle); font-size: 12px; font-weight: 500; text-align: center; border: 1px solid var(--border); }
+.pp-layout { display: flex; gap: 24px; align-items: flex-start; }
+.pp-main { flex: 1 1 auto; min-width: 0; }
+.pp-side { flex: 0 0 320px; color: var(--muted); font-size: 12px; }
+.pp-side h3 { font-size: 12px; margin: 0 0 4px; color: var(--muted); font-weight: 600; }
+.pp-side div { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+.pp-comment { display: flex; gap: 16px; }
+.pp-avatar { flex: 0 0 40px; height: 40px; border-radius: 50%; background: var(--border); }
+.pp-box { flex: 1 1 auto; min-width: 0; border: 1px solid var(--border); border-radius: 6px; }
+.pp-box > header { background: var(--subtle); border-bottom: 1px solid var(--border); height: 38px; padding: 0 16px; display: flex; align-items: center; color: var(--muted); border-radius: 6px 6px 0 0; }
+.pp-box > header b { color: var(--fg); margin-right: 4px; }
+.pp-box .markdown-body { padding: 16px; font-size: 14px; line-height: 1.5; background: transparent; font-family: var(--font); }
+/* github.com adds these on the page (not in the API output or github-markdown-css), measured 2026-11-30 */
+.markdown-body .highlight pre, .markdown-body .snippet-clipboard-content pre { min-height: 52px; }   /* room for the copy button */
+.markdown-body .snippet-clipboard-content { position: relative; overflow: auto; }
+/* task lists as people who can edit the comment see them (the PR author and maintainers): drag handles take the left gutter */
+.markdown-body ul.contains-task-list { padding-left: 0; margin-left: 0; }
+.markdown-body .contains-task-list .task-list-item { list-style: none; padding: 2px 15px 2px 42px; margin-top: 0; }
+.markdown-body .task-list-item .task-list-item-checkbox { margin: 0 .2em .25em -1.4em; vertical-align: middle; }
+.pp-commits { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 6px; }
+.pp-commits li { padding: 8px 16px; border-top: 1px solid var(--border); }
+.pp-commits li:first-child { border-top: 0; }
+.pp-csub { font-weight: 600; }
+.pp-cbody { font-family: var(--mono); font-size: 12px; white-space: pre-wrap; margin: 4px 0; color: var(--fg); }
+.pp-muted { color: var(--muted); font-size: 12px; }
+.pp-file { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 16px; }
+.pp-file > header { background: var(--subtle); border-bottom: 1px solid var(--border); padding: 8px 16px; font-family: var(--mono); font-size: 12px; display: flex; gap: 12px; }
+.pp-add { color: var(--open); } .pp-del { color: var(--del); }
+.pp-scroll { overflow-x: auto; }
+table.pp-diff { border-collapse: collapse; width: 100%; font-family: var(--mono); font-size: 12px; line-height: 20px; }
+.pp-num { width: 1%; min-width: 50px; padding: 0 10px; text-align: right; color: var(--muted); user-select: none; vertical-align: top; }
+.pp-code { padding: 0 10px; white-space: pre-wrap; word-break: break-all; }
+.nowrap .pp-code { white-space: pre; word-break: normal; }
+.pp-sign { user-select: none; display: inline-block; width: 1.2em; }
+tr.pp-add td { background: var(--add-bg); } tr.pp-add .pp-num { background: var(--add-num); }
+tr.pp-del td { background: var(--del-bg); } tr.pp-del .pp-num { background: var(--del-num); }
+tr.pp-add .x { background: var(--add-x); border-radius: 3px; } tr.pp-del .x { background: var(--del-x); border-radius: 3px; }
+tr.pp-hunk td { background: var(--hunk-bg); color: var(--muted); padding: 4px 10px; }
+.pp-meta { color: var(--muted); padding: 4px 10px; }
+.pp-warn { background: var(--warn-bg); border: 1px solid var(--warn-border); border-radius: 6px; padding: 8px 16px; margin: 0 0 16px; }
+[hidden] { display: none !important; }
+@container (max-width: 1011px) { .pp-layout { flex-direction: column; } .pp-side { flex-basis: auto; width: 100%; } }
+@container (max-width: 767px) { .pp-wrap { padding: 16px; } .pp-avatar { display: none; } h1.pp-title { font-size: 26px; } }
+</style>
+</head>
+<body>
+<div class="pp-bar">
+  <span>ローカルの見本(未投稿)・{{BUILT}}作成・本文{{BODY_CHARS}}字</span>
+  <span>ページの幅:
+    <button type="button" data-w="" aria-pressed="true">今の窓</button>
+    <button type="button" data-w="1400" aria-pressed="false">広い窓(本文の欄が最大)</button>
+    <button type="button" data-w="1258" aria-pressed="false">1280pxの窓</button>
+    <button type="button" data-w="1000" aria-pressed="false">1000px</button>
+    <button type="button" data-w="760" aria-pressed="false">760px</button>
+  </span>
+  <span>差分: <button type="button" id="wrapbtn" aria-pressed="true">折り返し</button></span>
+  <span id="ppmeasure"></span>
+</div>
+<div class="pp-frame" id="frame">
+<div class="pp-wrap" id="wrap">
+  {{WARNINGS}}
+  <h1 class="pp-title">{{TITLE}} <span class="pp-num">#—</span></h1>
+  <div class="pp-meta-line">
+    <span class="pp-state">Preview</span>
+    <span><b>{{AUTHOR}}</b> wants to merge {{NCOMMITS}} commit(s) into <span class="pp-branch">{{BASE_LABEL}}</span> from <span class="pp-branch">{{HEAD_LABEL}}</span></span>
+  </div>
+  <nav class="pp-tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-tab="conv">Conversation <span class="pp-count">0</span></button>
+    <button role="tab" aria-selected="false" data-tab="commits">Commits <span class="pp-count">{{NCOMMITS}}</span></button>
+    <button role="tab" aria-selected="false" data-tab="files">Files changed <span class="pp-count">{{NFILES}}</span></button>
+    <span class="pp-muted" style="margin-left:auto;align-self:center;white-space:nowrap"><span class="pp-add">+{{ADDS}}</span> <span class="pp-del">−{{DELS}}</span></span>
+  </nav>
+  <div data-panel="conv">
+    <div class="pp-layout">
+      <div class="pp-main">
+        <div class="pp-comment">
+          <div class="pp-avatar" aria-hidden="true"></div>
+          <div class="pp-box">
+            <header><b>{{AUTHOR}}</b> commented</header>
+            <div class="markdown-body" id="body">{{BODY_HTML}}</div>
+          </div>
+        </div>
+      </div>
+      <aside class="pp-side">
+        <div><h3>Reviewers</h3>No reviews</div>
+        <div><h3>Assignees</h3>No one assigned</div>
+        <div><h3>Labels</h3>None yet</div>
+      </aside>
+    </div>
+  </div>
+  <div data-panel="commits" hidden>{{COMMITS_HTML}}</div>
+  <div data-panel="files" hidden>{{DIFF_HTML}}</div>
+</div>
+</div>
+<script>
+(function () {
+  var frame = document.getElementById('frame'), wrap = document.getElementById('wrap');
+  var measure = document.getElementById('ppmeasure'), body = document.getElementById('body');
+  function show() {
+    var w = Math.round(body.getBoundingClientRect().width);
+    measure.textContent = '本文の欄 ' + (body.offsetParent ? w + 'px' : '(会話のタブで表示)');
+  }
+  document.querySelectorAll('.pp-tabs button[data-tab]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.pp-tabs button[data-tab]').forEach(function (o) { o.setAttribute('aria-selected', String(o === b)); });
+      document.querySelectorAll('[data-panel]').forEach(function (p) { p.hidden = p.getAttribute('data-panel') !== b.getAttribute('data-tab'); });
+      try { location.hash = b.getAttribute('data-tab'); } catch (e) {}
+      show();
+    });
+  });
+  var h = (location.hash || '').slice(1);
+  var start = document.querySelector('.pp-tabs button[data-tab="' + h + '"]');
+  if (start) start.click();
+  document.querySelectorAll('.pp-bar button[data-w]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var w = b.getAttribute('data-w');
+      frame.style.width = w ? w + 'px' : '';
+      document.querySelectorAll('.pp-bar button[data-w]').forEach(function (o) { o.setAttribute('aria-pressed', String(o === b)); });
+      show();
+    });
+  });
+  var wb = document.getElementById('wrapbtn');
+  wb.addEventListener('click', function () {
+    var on = wb.getAttribute('aria-pressed') !== 'true';
+    wb.setAttribute('aria-pressed', String(on));
+    wrap.classList.toggle('nowrap', !on);
+  });
+  window.addEventListener('resize', show);
+  show();
+})();
+</script>
+</body>
+</html>
