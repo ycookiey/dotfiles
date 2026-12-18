@@ -144,7 +144,8 @@ originally from https://note.com/webru/n/ne919635377a2
    上部UI：最小高さ＋透明＋ホバーで濃く
    =========================================== */
 :root {
-    --ui-top-height: 32px;
+    --ui-top-height: 22px;
+    --ui-url-font-size: 11px;
     --ui-reveal-hit: 10px;
     --ui-bg-alpha: 0.10;
     --ui-bg-alpha-hover: 0.28;
@@ -195,6 +196,14 @@ originally from https://note.com/webru/n/ne919635377a2
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
+}
+
+/* URL の文字を小さくする(帯を低くしても文字がはみ出さないように) */
+#browser .UrlBar-AddressField,
+#browser .UrlBar-AddressField input,
+#browser .UrlBar-UrlField,
+#browser .UrlFragment-Wrapper {
+    font-size: var(--ui-url-font-size) !important;
 }
 
 /* アドレスバーの枠を消す */
