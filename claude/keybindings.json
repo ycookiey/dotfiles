@@ -13,7 +13,9 @@
       "context": "Chat",
       "bindings": {
         "alt+v": null,
-        "alt+i": "chat:imagePaste"
+        "alt+i": "chat:imagePaste",
+        "ctrl+enter": "chat:newline",
+        "alt+enter": "chat:sendNow"
       }
     }
   ]
