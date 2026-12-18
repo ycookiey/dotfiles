@@ -52,6 +52,20 @@ git diff HEAD -U0 --no-color 2>/dev/null | KW="$keywords" awk '
     }
   }'
 
+# A committed version with mixed line endings (CRLF on some lines, LF on the
+# rest) makes diffs of the file cover every line and misleads tools that stage
+# by line. It can be normalized only while nobody has uncommitted changes in
+# the file, so a commit that touches the file says whether that moment has
+# come. Only changed files are looked at: listing every file took 4 s in a
+# repository of 2,400 files.
+git diff --name-only -z HEAD | xargs -0 -r git ls-files --eol -- | awk -F'\t' '$1 ~ /^i\/mixed/ { print $2 }' | while IFS= read -r mixed; do
+  if git diff --quiet --ignore-cr-at-eol HEAD -- "$mixed"; then
+    echo "WARNING: mixed line endings in the committed '$mixed', and no uncommitted changes in it now -> normalize it in a commit of its own: git add --renormalize -- '$mixed'"
+  else
+    echo "WARNING: mixed line endings in the committed '$mixed'; it has uncommitted changes, so normalize it (git add --renormalize) right after they are committed"
+  fi
+done
+
 # Show pre-commit hook (code lines only). --git-path follows core.hooksPath
 # (a relative one is taken from the worktree top) and a linked worktree's
 # common git dir, and prints a path usable from the current directory.

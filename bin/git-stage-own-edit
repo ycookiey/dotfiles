@@ -4,22 +4,56 @@
 # tree), without `git add -p`.
 #
 #   git stage-own-edit begin <file>...   before editing: keep a copy of each file
+#                                        and list the lines that already differ
+#                                        from the index (not yours to edit)
 #   (edit the files with any tool)
 #   git stage-own-edit stage <file>...   put only the lines changed since `begin`
 #                                        into the index, then forget the copy
+#   git stage-own-edit stage --max <n> <file>...
+#                                        the same, but stage nothing when more
+#                                        than <n> lines would change: for a stage
+#                                        chained to a commit, where nobody reads
+#                                        the diff in between
+#   git stage-own-edit commit [--max <n>] -m <message> <file>...
+#                                        commit only the lines changed since
+#                                        `begin`, through an index of its own,
+#                                        then forget the copies
 #   git stage-own-edit abort <file>...   forget the copy
+#
+# `commit` is safer than `stage` followed by `git commit`: the shared index
+# is not used, so another session's `git commit` cannot take your staged
+# lines in between, and your commit cannot take lines another session has
+# staged. It builds a temporary index from HEAD, puts each file's HEAD
+# version plus your lines into it (mapped as `stage` maps them onto the
+# index, but onto the HEAD version), and runs `git commit` on it with the
+# commit hooks. Afterwards each file in the shared index that still holds
+# the old HEAD version is set to the new one; a file another session has
+# staged is left alone and named on stderr. When any file is refused, the
+# lines exceed --max, or a hook rejects the commit, HEAD, the shared index
+# and the copies stay as they were (exit 1). Lines that differ from HEAD,
+# staged or not, are not yours, as `stage` treats lines that differ from
+# the index.
 #
 # `stage` maps the copy onto the index version line by line, so other
 # people's changes, even on the lines next to yours, stay unstaged. It
 # refuses (exit 1, index unchanged) when your edit touches a line that
 # differs between the copy and the index, since that line is not yours
-# alone. Line endings follow the index version (a CRLF working tree over
-# LF blobs under core.autocrlf is fine). The copies live in the repo's
-# git dir (`git rev-parse --git-path stage-own-edit`), per worktree.
+# alone. Every line keeps the line ending it has in the index version, and
+# new lines take the ending most lines there have (a CRLF working tree over
+# LF blobs under core.autocrlf is fine). Lines someone else changed in the
+# working file after `begin` count as yours, so keep `begin` close to
+# `stage`; `stage` prints how many lines it staged. An edit that touches
+# lines differing in the index is skipped when the index already holds its
+# result (the other session staged it first), and refused otherwise. The
+# copies live in the repo's git dir (`git rev-parse --git-path
+# stage-own-edit`), per worktree, one per file and session: the session is
+# $GIT_STAGE_OWN_EDIT_SESSION or $CLAUDE_CODE_SESSION_ID, so another
+# session's begin or stage of the same file leaves this one's copy alone.
+# Without either variable there is one copy per file.
 set -euo pipefail
 
 if [ $# -lt 2 ]; then
-  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' >&2
+  awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0" >&2
   exit 2
 fi
 
@@ -31,18 +65,42 @@ exec python -I -S -X utf8 - "$@" <<'PY'
 import difflib
 import hashlib
 import os
+import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 
 command, files = sys.argv[1], sys.argv[2:]
+limit = None
+messages = []
+# Options come before the files: --max with stage and commit, -m with commit.
+while files and files[0] in ("--max", "-m"):
+    option = files[0]
+    if option == "--max":
+        if command not in ("stage", "commit") or len(files) < 2 or not files[1].isdigit():
+            sys.exit("git stage-own-edit: --max <lines> goes with stage or commit, before the files")
+        limit = int(files[1])
+    else:
+        if command != "commit" or len(files) < 2:
+            sys.exit("git stage-own-edit: -m <message> goes with commit, before the files")
+        messages.append(files[1])
+    files = files[2:]
+if files and files[0] == "--":
+    files = files[1:]
+if command == "commit" and not messages:
+    sys.exit("git stage-own-edit: commit needs -m <message>")
+if not files:
+    sys.exit(f"git stage-own-edit: {command} needs at least one file")
 
 
 top = None
 
 
-def git(*args, data=None):
+def git(*args, data=None, env=None):
     # From the top of the worktree, so paths are the repository's paths.
-    result = subprocess.run(["git", *args], input=data, capture_output=True, cwd=top)
+    # `env` is given only for the temporary index of `commit`.
+    result = subprocess.run(["git", *args], input=data, capture_output=True, cwd=top, env=env)
     if result.returncode != 0:
         sys.exit(f"git {' '.join(args)}: {result.stderr.decode(errors='replace').strip()}")
     return result.stdout
@@ -82,8 +140,28 @@ def repo_path(file):
     return path
 
 
-def copy_of(path):
-    return os.path.join(store, hashlib.sha1(path.encode()).hexdigest())
+# -I keeps PYTHON* variables out, not the others.
+session = "".join(
+    ch for ch in (os.environ.get("GIT_STAGE_OWN_EDIT_SESSION") or os.environ.get("CLAUDE_CODE_SESSION_ID") or "") if ch.isalnum() or ch in "-_"
+)
+
+
+def copy_of(path, shared=False):
+    # `shared`: the name used before copies were kept per session.
+    name = hashlib.sha1(path.encode()).hexdigest()
+    return os.path.join(store, name if shared or not session else f"{name}.{session}")
+
+
+def own_copy(path, file):
+    # This session's copy; one written before copies were kept per session
+    # is still taken.
+    for copy in (copy_of(path), copy_of(path, shared=True)):
+        if os.path.exists(copy):
+            return copy
+    name = os.path.basename(copy_of(path, shared=True))
+    others = os.path.isdir(store) and any(entry.startswith(name + ".") for entry in os.listdir(store))
+    why = "another session has a copy of it, this one has none" if others else "no copy of it"
+    fail(f"{path}: {why}; run `git stage-own-edit begin {file}` before editing")
 
 
 def lines_of(data):
@@ -97,6 +175,12 @@ def lines_of(data):
     return [line.rstrip("\r") for line in lines], has_final_newline
 
 
+def endings_of(data):
+    # The line ending of each line that has one, so a version with mixed
+    # endings keeps every line's own.
+    return ["\r\n" if line.endswith(b"\r") else "\n" for line in data.split(b"\n")[:-1]]
+
+
 def index_entry(path):
     # The mode and blob id in the index; begin needs only this check, not
     # the blob itself.
@@ -108,19 +192,56 @@ def index_entry(path):
     return entry[0], entry[1]
 
 
-def stage(file):
+def spans(numbers):
+    # 1, 3, 4, 5 -> "1, 3-5"
+    out, start, prev = [], None, None
+    for n in numbers + [None]:
+        if start is not None and (n is None or n != prev + 1):
+            out.append(str(start) if start == prev else f"{start}-{prev}")
+            start = None
+        if n is not None and start is None:
+            start = n
+        prev = n
+    return ", ".join(out)
+
+
+def others_lines(path, file):
+    # Line numbers of the working file that are not in the index version:
+    # someone else's uncommitted lines, which `stage` would refuse to touch.
+    # Shown at begin so the edit can keep off them.
+    with open(file, "rb") as handle:
+        current, _ = lines_of(handle.read())
+    staged, _ = lines_of(git("cat-file", "blob", index_entry(path)[1]))
+    matched = set()
+    for block in difflib.SequenceMatcher(None, current, staged, autojunk=False).get_matching_blocks():
+        matched.update(range(block.a, block.a + block.size))
+    return [i + 1 for i in range(len(current)) if i not in matched]
+
+
+def head_entry(path, commit):
+    # The mode and blob id in <commit>, for `commit`.
+    entry = git("ls-tree", commit, "--", path).decode().split()
+    if not entry or entry[1] != "blob":
+        fail(f"{path} is not in HEAD; commit a new file with git add and git commit")
+    return entry[0], entry[2]
+
+
+def plan(file, base=None):
+    # What staging the file would put into the index; nothing is written yet.
+    # With `base` (a commit id), the version in that commit stands in for the
+    # index version: what `commit` puts into its own index.
     path = repo_path(file)
-    copy = copy_of(path)
-    if not os.path.exists(copy):
-        fail(f"no copy of {path}; run `git stage-own-edit begin {file}` before editing")
+    copy = own_copy(path, file)
     with open(copy, "rb") as handle:
         before, before_newline = lines_of(handle.read())
     with open(file, "rb") as handle:
         after, after_newline = lines_of(handle.read())
-    mode, blob_id = index_entry(path)
+    mode, blob_id = index_entry(path) if base is None else head_entry(path, base)
+    where = "the index" if base is None else "HEAD"
     blob = git("cat-file", "blob", blob_id)
     staged, staged_newline = lines_of(blob)
-    crlf = b"\r\n" in blob
+    endings = endings_of(blob)
+    newline = "\r\n" if sum(ending == "\r\n" for ending in endings) * 2 > len(endings) else "\n"
 
     # Where each line of the copy sits in the index version, if it is there
     # unchanged; lines that differ belong to someone else.
@@ -129,7 +250,22 @@ def stage(file):
         for offset in range(block.size):
             position[block.a + offset] = block.b + offset
 
+    # Where each line of the working file sits in the index version. An edit
+    # that cannot be placed (its lines differ in the index) is someone
+    # else's that was staged since begin when the index already holds its
+    # result, in one piece: then there is nothing left to stage for it.
+    held = {}
+    for block in difflib.SequenceMatcher(None, after, staged, autojunk=False).get_matching_blocks():
+        for offset in range(block.size):
+            held[block.a + offset] = block.b + offset
+
+    def in_index(j1, j2):
+        spots = [held.get(j) for j in range(j1, j2)]
+        # A run of empty lines matches anywhere, so it proves nothing.
+        return j2 > j1 and None not in spots and spots == list(range(spots[0], spots[0] + len(spots))) and any(line.strip() for line in after[j1:j2])
+
     edits = []
+    skipped = 0
     for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
         if tag == "equal":
             continue
@@ -140,66 +276,192 @@ def stage(file):
                 at = 0
             elif i1 < len(before) and i1 in position:
                 at = position[i1]
+            elif in_index(j1, j2):
+                skipped += j2 - j1
+                continue
             else:
-                fail(f"{path}: the lines around your insertion at line {i1 + 1} differ in the index")
+                fail(f"{path}: the lines around your insertion at line {i1 + 1} differ in {where}")
             edits.append((at, at, after[j1:j2]))
             continue
         targets = [position.get(i) for i in range(i1, i2)]
         if None in targets or targets != list(range(targets[0], targets[0] + len(targets))):
-            fail(f"{path}: your edit at lines {i1 + 1}-{i2} touches lines that differ in the index (not yours alone)")
+            # Skipped only when none of the replaced lines is left in the index.
+            if not any(target is not None for target in targets) and in_index(j1, j2):
+                skipped += j2 - j1
+                continue
+            fail(f"{path}: your edit at lines {i1 + 1}-{i2} touches lines that differ in {where} (not yours alone)")
         edits.append((targets[0], targets[-1] + 1, after[j1:j2]))
 
     # The final newline is yours only if you added or removed it since begin;
     # otherwise the index keeps its own.
     final_newline = after_newline if before_newline != after_newline else staged_newline
-    if not edits and before_newline == after_newline:
+    if not edits and not skipped and before_newline == after_newline:
         fail(f"{path}: nothing changed since begin")
 
     # The edits come in order and do not overlap in the index version, but an
     # insertion and the edit after it can start at the same line. Applying
     # them from the last one keeps every earlier position valid and keeps
     # same-start edits in their order.
-    result = list(staged)
+    result = [(line, endings[i] if i < len(endings) else newline) for i, line in enumerate(staged)]
+    added = removed = 0
     for start, end, lines in reversed(edits):
-        result[start:end] = lines
-    newline = "\r\n" if crlf else "\n"
-    text = newline.join(result) + (newline if result and final_newline else "")
-    sha = git("hash-object", "-w", "--stdin", data=text.encode("utf-8", errors="surrogateescape")).decode().strip()
-    git("update-index", "--cacheinfo", f"{mode},{sha},{path}")
-    os.remove(copy)
+        result[start:end] = [(line, newline) for line in lines]
+        added += len(lines)
+        removed += end - start
+    text = "".join(line + ending for line, ending in result)
+    if result and not final_newline:
+        text = text[: len(text) - len(result[-1][1])]
+    return {"path": path, "mode": mode, "base_blob": blob_id, "text": text, "copy": copy, "added": added, "removed": removed, "skipped": skipped}
+
+
+def apply(planned):
+    path = planned["path"]
+    sha = git("hash-object", "-w", "--stdin", data=planned["text"].encode("utf-8", errors="surrogateescape")).decode().strip()
+    git("update-index", "--cacheinfo", f"{planned['mode']},{sha},{path}")
+    os.remove(planned["copy"])
     sys.stdout.buffer.write(git("diff", "--cached", "--stat", "--", path))
+    already = f", {planned['skipped']} already in the index" if planned["skipped"] else ""
+    sys.stdout.buffer.write(f"{path}: +{planned['added']} -{planned['removed']} lines staged{already}\n".encode())
     sys.stdout.flush()
 
 
+def commit_own(files):
+    # Every file is planned against HEAD before anything is written; one
+    # refusal commits nothing, unlike `stage`, so that HEAD and the shared
+    # index stay as they were.
+    head = subprocess.run(["git", "rev-parse", "--verify", "-q", "HEAD^{commit}"], capture_output=True, cwd=top)
+    if head.returncode != 0:
+        fail("HEAD has no commit yet; make the first commit with git commit")
+    old_head = head.stdout.decode().strip()
+    plans, failures = {}, 0
+    for file in files:
+        try:
+            planned = plan(file, base=old_head)
+            plans.setdefault(planned["path"], planned)
+        except Refused as why:
+            refused(why)
+            failures += 1
+    if failures:
+        refused("nothing committed; HEAD, the index and the copies are unchanged")
+        sys.exit(1)
+    plans = list(plans.values())
+    total = sum(planned["added"] + planned["removed"] for planned in plans)
+    if limit is not None and total > limit:
+        refused(f"{total} lines would be committed, more than --max {limit}; nothing committed (lines someone else changed since begin count as yours)")
+        sys.exit(1)
+
+    # The temporary index is a path that does not exist yet in a directory
+    # of its own: git refuses an empty file as an index, and leaves
+    # <index>.lock next to it. The directory goes in every case; a signal
+    # that would end the process ends it through SystemExit instead, so the
+    # finally below still runs.
+    for name in ("SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda number, frame: sys.exit(128 + number))
+    os.makedirs(store, exist_ok=True)
+    temp = tempfile.mkdtemp(prefix="commit-", dir=store)
+    try:
+        env = dict(os.environ, GIT_INDEX_FILE=os.path.join(temp, "index"))
+        git("read-tree", old_head, env=env)
+        for planned in plans:
+            data = planned["text"].encode("utf-8", errors="surrogateescape")
+            planned["blob"] = git("hash-object", "-w", "--stdin", data=data).decode().strip()
+            git("update-index", "--cacheinfo", f"{planned['mode']},{planned['blob']},{planned['path']}", env=env)
+        # git commit takes HEAD as the parent when it starts and refuses to
+        # move HEAD if it changed after that, but the tree here is built on
+        # old_head: a commit made by someone else before git commit starts
+        # would be undone by this one.
+        if git("rev-parse", "HEAD").decode().strip() != old_head:
+            fail("HEAD moved while the commit was prepared (another commit); nothing committed, run commit again")
+        sys.stdout.flush()
+        # The hooks run as for any commit; what git and the hooks print goes
+        # to stderr, keeping stdout to the counts and the commit id.
+        result = subprocess.run(
+            ["git", "commit", "-q", *(part for message in messages for part in ("-m", message))],
+            cwd=top, env=env, stdout=sys.stderr.fileno(),
+        )
+        if result.returncode != 0:
+            fail(f"git commit failed (exit {result.returncode}); HEAD, the index and the copies are unchanged")
+        new_head = git("rev-parse", "HEAD").decode().strip()
+        parent = git("rev-parse", "HEAD^").decode().strip()
+        for planned in plans:
+            os.remove(planned["copy"])
+        if parent != old_head:
+            # Only when another commit landed in the moment between the check
+            # above and the start of git commit. Not undone here: the working
+            # tree and HEAD are shared.
+            refused(
+                f"{new_head[:12]} was made on top of {parent[:12]}, not {old_head[:12]}, with the files of {old_head[:12]} plus your lines, "
+                f"so it undoes the changes of {parent[:12]}; check `git diff {parent[:12]} {new_head[:12]}`. The index was not updated"
+            )
+            sys.exit(1)
+        for planned in plans:
+            path = planned["path"]
+            # The shared index still holding the old HEAD version would show
+            # it as a change undoing this commit; any other version was staged
+            # by someone else and stays theirs.
+            entry = git("ls-files", "-s", "--", path).decode().split()
+            if entry[:3] == [planned["mode"], planned["base_blob"], "0"]:
+                git("update-index", "--cacheinfo", f"{planned['mode']},{planned['blob']},{path}")
+            elif entry[:3] != [planned["mode"], planned["blob"], "0"]:
+                refused(
+                    f"{path}: the index holds a version someone else staged; left as is, so `git diff --cached -- {path}` "
+                    "now also shows it undoing the lines of this commit"
+                )
+            already = f", {planned['skipped']} already in HEAD" if planned["skipped"] else ""
+            # Bytes, as in apply(): print() would end the lines with CRLF on
+            # Windows.
+            sys.stdout.buffer.write(f"{path}: +{planned['added']} -{planned['removed']} lines committed{already}\n".encode())
+        sys.stdout.buffer.write(f"committed {git('rev-parse', '--short', 'HEAD').decode().strip()}\n".encode())
+        sys.stdout.flush()
+    finally:
+        shutil.rmtree(temp, ignore_errors=True)
+
+
 try:
-    if command == "begin":
+    if command == "commit":
+        commit_own(files)
+    elif command == "begin":
         os.makedirs(store, exist_ok=True)
         for file in files:
             path = repo_path(file)
             index_entry(path)
             with open(file, "rb") as source, open(copy_of(path), "wb") as target:
                 target.write(source.read())
+            others = others_lines(path, file)
+            if others:
+                print(f"{path}: lines already differing from the index (not yours to edit): {spans(others)}")
     elif command == "stage":
         # A file refused keeps its copy for another try; the files after it
         # are still staged and their copies forgotten. Stopping at the first
         # refusal left the later files unstaged and their copies behind, to
         # be committed some other way while the copies stayed.
         failures = 0
+        plans = []
         for file in files:
             try:
-                stage(file)
+                plans.append(plan(file))
             except Refused as why:
                 refused(why)
                 failures += 1
+        total = sum(planned["added"] + planned["removed"] for planned in plans)
+        if limit is not None and total > limit:
+            # Nothing is staged and every copy stays, for another try.
+            refused(f"{total} lines would be staged, more than --max {limit}; nothing staged (lines someone else changed since begin count as yours)")
+            sys.exit(1)
+        for planned in plans:
+            apply(planned)
         if failures:
             sys.exit(1)
     elif command == "abort":
         for file in files:
-            copy = copy_of(repo_path(file))
-            if os.path.exists(copy):
-                os.remove(copy)
+            path = repo_path(file)
+            for copy in (copy_of(path), copy_of(path, shared=True)):
+                if os.path.exists(copy):
+                    os.remove(copy)
+                    break
     else:
-        fail(f"unknown command {command}; use begin, stage or abort")
+        fail(f"unknown command {command}; use begin, stage, commit or abort")
 except Refused as why:
     refused(why)
     sys.exit(1)

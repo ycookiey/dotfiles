@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Show a proposed change once, apply it later without writing it again.
+# See git-apply-draft.py for usage (`git apply-draft` with no arguments prints it).
+# -I: do not import modules from the current directory; -X utf8: UTF-8 I/O on Windows.
+exec python -I -X utf8 "$(dirname "$(readlink -f "$0")")/git-apply-draft.py" "$@"
