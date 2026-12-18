@@ -30,12 +30,6 @@ function Format-Elapsed([double]$total, [double]$remaining) {
     [int][Math]::Floor([Math]::Max(0, $total - $remaining) * 100 / $total)
 }
 
-function Format-5hLeft($remaining) {
-    if ($null -eq $remaining) { return "-" }
-    $m = [int][Math]::Floor([Math]::Max(0, $remaining) / 60)
-    "{0}h{1:00}m" -f [Math]::Floor($m / 60), ($m % 60)
-}
-
 function Format-7dLeft($remaining) {
     if ($null -eq $remaining) { return "-" }
     $s = [Math]::Max(0, $remaining)
@@ -46,8 +40,8 @@ function Format-7dLeft($remaining) {
 }
 
 # 余裕度(経過率-使用率)によるアカウント推奨
-# 7d優先→5hタイブレーク。正>零>負、負は|余裕度|最大。
-function Compare-Window($a, $b, [string]$hK, [string]$uK, [string]$eK, [bool]$is5h) {
+# 正>零>負、負は|余裕度|最大。
+function Compare-Window($a, $b, [string]$hK, [string]$uK) {
     $hA = $a[$hK]; $hB = $b[$hK]
     if ($null -eq $hA -and $null -eq $hB) { return 0 }
     if ($null -eq $hA) { return 1 }
@@ -61,24 +55,20 @@ function Compare-Window($a, $b, [string]$hK, [string]$uK, [string]$eK, [bool]$is
     }
     if ($sA -eq 0) { return $b.U[$uK].CompareTo($a.U[$uK]) }
     $c = [Math]::Abs($hA).CompareTo([Math]::Abs($hB)); if ($c -ne 0) { return $c }
-    $is5h ? $a.U[$eK].CompareTo($b.U[$eK]) : $b.U[$uK].CompareTo($a.U[$uK])
+    $b.U[$uK].CompareTo($a.U[$uK])
 }
 
 function Get-Recommended($accs) {
-    $cands = @($accs | ? { !$_.U.Err -and $_.U.P5 -lt 95 -and $_.U.P7 -lt 95 })
+    $cands = @($accs | ? { !$_.U.Err -and $_.U.P7 -lt 95 })
     if (!$cands) { return $null }
     foreach ($c in $cands) {
         $c['H7'] = $null -eq $c.U.R7 ? $null : ((1 - [Math]::Max(0, $c.U.R7) / 604800) - $c.U.P7 / 100)
-        $c['H5'] = $null -eq $c.U.R5 ? $null : ((1 - [Math]::Max(0, $c.U.R5) / 18000) - $c.U.P5 / 100)
     }
-    # 通常ランキング: 7d余裕度→5h→番号
+    # 通常ランキング: 7d余裕度→番号
     $best = $cands[0]
     for ($i = 1; $i -lt $cands.Count; $i++) {
         $c = $cands[$i]
-        $r = Compare-Window $c $best 'H7' 'P7' 'E7' $false
-        if ($r -gt 0) { $best = $c; continue }
-        if ($r -lt 0) { continue }
-        $r = Compare-Window $c $best 'H5' 'P5' 'E5' $true
+        $r = Compare-Window $c $best 'H7' 'P7'
         if ($r -gt 0) { $best = $c; continue }
         if ($r -lt 0) { continue }
         if ($c.N -lt $best.N) { $best = $c }
@@ -105,27 +95,17 @@ function Get-UsageFromCache([string]$credDir, [string]$filePath) {
     $rl = $c.rate_limits
     $now = [DateTimeOffset]::UtcNow
 
-    # 5h window
-    $r5 = Get-RemainingSeconds $rl.five_hour.resets_at
-    $p5raw = [double]($rl.five_hour.used_percentage ?? 0)
-    # resets_at が過去 → リセット済み
-    $p5 = ($null -ne $r5 -and $r5 -le 0) ? 0 : [int][Math]::Floor($p5raw)
-
     # 7d window
     $r7 = Get-RemainingSeconds $rl.seven_day.resets_at
     $p7raw = [double]($rl.seven_day.used_percentage ?? 0)
+    # resets_at が過去 → リセット済み
     $p7 = ($null -ne $r7 -and $r7 -le 0) ? 0 : [int][Math]::Floor($p7raw)
 
     # resets_at が過去なら remaining = null（表示上 "-"）
-    $r5disp = ($null -ne $r5 -and $r5 -gt 0) ? $r5 : $null
     $r7disp = ($null -ne $r7 -and $r7 -gt 0) ? $r7 : $null
 
     @{
         Err = $false
-        P5  = $p5
-        E5  = $null -ne $r5disp ? (Format-Elapsed 18000 $r5disp) : 0
-        L5  = Format-5hLeft $r5disp
-        R5  = $r5disp
         P7  = $p7
         E7  = $null -ne $r7disp ? (Format-Elapsed 604800 $r7disp) : 0
         L7  = Format-7dLeft $r7disp
@@ -134,7 +114,7 @@ function Get-UsageFromCache([string]$credDir, [string]$filePath) {
     }
 }
 
-# 5h/7d 使用率と 5t/7t 経過率の 2 行 (キャッシュが 1 時間より古ければ経過時間も) を表示
+# 7d 使用率と 7t 経過率の 2 行 (キャッシュが 1 時間より古ければ経過時間も) を表示
 function Show-UsageRows([hashtable]$u) {
     $stale = ""
     if ($u.CachedAt) {
@@ -142,19 +122,11 @@ function Show-UsageRows([hashtable]$u) {
         if ($ago -gt 3600) { $stale = " ({0}h ago)" -f [int][Math]::Floor($ago / 3600) }
     }
 
-    $l5 = "$($u.L5)"; $l7 = "$($u.L7)"
-    $timeW = 7
-    $pad = " " * ($l5.PadRight($timeW).Length + 2)
-
-    wh "  " -NoNewline; wh "5h " -ForegroundColor $lc -NoNewline
-    wh "$(Stat $u.P5)$pad" -NoNewline; wh $sep -NoNewline
-    wh "7d " -ForegroundColor $lc -NoNewline; wh "$(Stat $u.P7)" -NoNewline
+    wh "  " -NoNewline; wh "7d " -ForegroundColor $lc -NoNewline; wh "$(Stat $u.P7)" -NoNewline
     if ($stale) { wh $stale -ForegroundColor DarkGray } else { wh "" }
 
-    wh "  " -NoNewline; wh "5t " -ForegroundColor $lc -NoNewline
-    wh "$(Stat $u.E5)  " -NoNewline; wh $l5.PadRight($timeW) -ForegroundColor Cyan -NoNewline
-    wh $sep -NoNewline; wh "7t " -ForegroundColor $lc -NoNewline
-    wh "$(Stat $u.E7)  " -NoNewline; wh $l7 -ForegroundColor Cyan
+    wh "  " -NoNewline; wh "7t " -ForegroundColor $lc -NoNewline
+    wh "$(Stat $u.E7)  " -NoNewline; wh "$($u.L7)" -ForegroundColor Cyan
 }
 
 # --- Main ---

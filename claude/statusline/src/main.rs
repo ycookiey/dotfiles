@@ -1,4 +1,4 @@
-// Claude Code statusline: 2-line, 3-column with usage info
+// Claude Code statusline: 2-line, 2-column with usage info
 use serde::Deserialize;
 use serde::Serialize;
 use std::io::{self, Read};
@@ -6,7 +6,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use std::{env, fmt::Write};
 
 const BAR_WIDTH: usize = 6;
-const FIVE_HOURS: f64 = 18000.0;
 const SEVEN_DAYS: f64 = 604800.0;
 const LOADING: &str = "             \u{29d7}"; // 6 + 4 spaces + ⧗
 
@@ -89,7 +88,6 @@ struct Cost {
 
 #[derive(Deserialize, Serialize, Clone, Default, PartialEq, Debug)]
 struct RateLimits {
-    five_hour: Option<Window>,
     seven_day: Option<Window>,
 }
 
@@ -697,8 +695,6 @@ fn get_glm_rate_limits(dir: Option<&str>) -> RateLimits {
         return glm_fetch_failed(&cache_path, parsed_cache, now, &msg);
     };
 
-    let mut five_hour_pct: f64 = 0.0;
-    let mut five_hour_reset: Option<serde_json::Value> = None;
     let mut seven_day_pct: f64 = 0.0;
     let mut seven_day_reset: Option<serde_json::Value> = None;
 
@@ -712,13 +708,6 @@ fn get_glm_rate_limits(dir: Option<&str>) -> RateLimits {
         let pct = limit.get("percentage").and_then(|p| p.as_f64()).unwrap_or(0.0);
         let reset_ms = limit.get("nextResetTime").and_then(|r| r.as_u64());
 
-        // unit=3, number=5 → 5h window
-        if unit == 3 && number == 5 {
-            five_hour_pct = pct;
-            if let Some(ms) = reset_ms {
-                five_hour_reset = Some(serde_json::json!(ms / 1000));
-            }
-        }
         // unit=6, number=1 → weekly window
         if unit == 6 && number == 1 {
             seven_day_pct = pct;
@@ -729,10 +718,6 @@ fn get_glm_rate_limits(dir: Option<&str>) -> RateLimits {
     }
 
     let rl = RateLimits {
-        five_hour: Some(Window {
-            used_percentage: Some(five_hour_pct),
-            resets_at: five_hour_reset,
-        }),
         seven_day: Some(Window {
             used_percentage: Some(seven_day_pct),
             resets_at: seven_day_reset,
@@ -871,7 +856,7 @@ const RATE_LIMITS_REWRITE_SECONDS: u64 = 300;
 
 /// $CLAUDE_CONFIG_DIR/.rate-limits.json, read by bin/ycusage.ps1.
 /// The rate_limits are re-serialized from the typed struct, so fields other
-/// than five_hour/seven_day.{used_percentage,resets_at} are dropped, and
+/// than seven_day.{used_percentage,resets_at} are dropped, and
 /// stdin whose rate_limits themselves do not fit the struct writes nothing.
 /// A type mismatch elsewhere in the stdin does not stop the write
 /// (parse_input falls back to the rate_limits alone). ycusage reads only
@@ -905,6 +890,214 @@ fn cache_rate_limits(dir: Option<&str>, rl: &RateLimits, now: u64) {
     if let Ok(json_str) = serde_json::to_string(&cache) {
         let _ = std::fs::write(&path, json_str);
     }
+}
+
+// ========================================
+// Claude API credit left (Claude Console organization)
+// ========================================
+//
+// The real balance is read from the Claude Console by the yUserscripty part
+// claude-console-credit (a "balance" event in YUSERSCRIPTY_HOME/events.jsonl, every 10
+// minutes while a Console tab is open). Runs of the claude-credit skill log their estimated
+// cost (CLAUDE_CREDIT_LEDGER, ledger.jsonl). Shown: the last real balance minus the costs
+// logged after it. Other spending (another machine, CI) shows up at the next real reading.
+// When the real reading is older than CREDIT_STALE_SECONDS (no Console tab is reading), a
+// Console tab is opened through yUserscripty (YUSERSCRIPTY_DIR, else the folder its server
+// records in YUSERSCRIPTY_HOME/install-dir), at most once per
+// CREDIT_OPEN_EVERY_SECONDS; the tab then keeps reading while it stays open.
+
+const CREDIT_STALE_SECONDS: f64 = 30.0 * 60.0;
+const CREDIT_OPEN_EVERY_SECONDS: f64 = 3.0 * 3600.0;
+const CREDIT_EVENTS_TAIL: u64 = 512 * 1024;
+const CONSOLE_BILLING_URL: &str = "https://platform.claude.com/spending/billing";
+
+/// The last real reading of the Console (the claude-console-credit part's balance event).
+struct Balance {
+    /// When it was read, unix seconds.
+    at: f64,
+    /// The promotional credit (the plan's monthly API credit) not expired at that time.
+    promo_left_cents: i64,
+    promo_granted_cents: i64,
+    /// The promotional credit's period: earliest grant to earliest expiry, unix seconds.
+    period: Option<(f64, f64)>,
+}
+
+struct CreditView {
+    /// Share of the promotional credit used (estimated costs logged after the reading
+    /// included), and share of its period gone by (like 7d / 7t).
+    used_pct: Option<i32>,
+    elapsed_pct: Option<i32>,
+    /// The real reading is older than CREDIT_STALE_SECONDS.
+    stale: bool,
+}
+
+fn home_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(std::path::PathBuf::from)
+}
+
+fn yus_home() -> Option<std::path::PathBuf> {
+    std::env::var_os("YUSERSCRIPTY_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| home_dir().map(|h| h.join(".config").join("yuserscripty")))
+}
+
+fn credit_state_dir() -> Option<std::path::PathBuf> {
+    home_dir().map(|h| h.join(".local").join("state").join("claude-credit"))
+}
+
+fn ledger_path() -> Option<std::path::PathBuf> {
+    std::env::var_os("CLAUDE_CREDIT_LEDGER")
+        .map(std::path::PathBuf::from)
+        .or_else(|| credit_state_dir().map(|d| d.join("ledger.jsonl")))
+}
+
+/// The last `max` bytes of a file (whole lines only, the first partial line dropped).
+fn read_tail(path: &std::path::Path, max: u64) -> Option<String> {
+    use std::io::{Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    let start = len.saturating_sub(max);
+    f.seek(SeekFrom::Start(start)).ok()?;
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf).into_owned();
+    Some(if start > 0 {
+        text.split_once('\n').map(|(_, rest)| rest.to_string()).unwrap_or_default()
+    } else {
+        text
+    })
+}
+
+/// The last balance event of the claude-console-credit part.
+fn last_balance(events_tail: &str) -> Option<Balance> {
+    for line in events_tail.lines().rev() {
+        if !line.contains("\"claude-console-credit\"") || !line.contains("\"balance\"") {
+            continue;
+        }
+        let v: serde_json::Value = match serde_json::from_str(line) {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        if v.get("event").and_then(|e| e.as_str()) != Some("balance") {
+            continue;
+        }
+        let data = v.get("data")?;
+        let mut b = Balance {
+            at: parse_iso8601(data.get("at")?.as_str()?)?,
+            promo_left_cents: 0,
+            promo_granted_cents: 0,
+            period: None,
+        };
+        let (mut start, mut end): (Option<f64>, Option<f64>) = (None, None);
+        for org in data.get("orgs")?.as_array()? {
+            for t in org.get("promo").and_then(|p| p.as_array()).into_iter().flatten() {
+                let exp = t.get("expires_at").and_then(|e| e.as_str()).and_then(parse_iso8601);
+                // a tranche that has expired since the reading is gone
+                if exp.is_some_and(|e| e <= now_unix()) {
+                    continue;
+                }
+                b.promo_left_cents += t.get("remaining_cents").and_then(|c| c.as_i64()).unwrap_or(0);
+                b.promo_granted_cents += t.get("granted_cents").and_then(|c| c.as_i64()).unwrap_or(0);
+                let granted = t.get("granted_at").and_then(|g| g.as_str()).and_then(parse_iso8601);
+                if let Some(g) = granted {
+                    start = Some(start.map_or(g, |x: f64| x.min(g)));
+                }
+                if let Some(e) = exp {
+                    end = Some(end.map_or(e, |x: f64| x.min(e)));
+                }
+            }
+        }
+        b.period = start.zip(end).filter(|(s, e)| e > s);
+        return Some(b);
+    }
+    None
+}
+
+/// The estimated costs (USD) logged after `since` (unix seconds).
+fn ledger_spent_since(ledger: &str, since: f64) -> f64 {
+    ledger
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|v| v.get("at").and_then(|a| a.as_str()).and_then(parse_iso8601).is_some_and(|t| t > since))
+        .filter_map(|v| v.get("cost_usd").and_then(|c| c.as_f64()))
+        .sum()
+}
+
+fn credit_view(events_tail: &str, ledger: &str, now: f64) -> Option<CreditView> {
+    let b = last_balance(events_tail)?;
+    let spent = ledger_spent_since(ledger, b.at);
+    let stale = now - b.at > CREDIT_STALE_SECONDS;
+    // the promotional credit is spent first (the purchased credit only after it is gone)
+    let promo_left = (b.promo_left_cents as f64 / 100.0 - spent).max(0.0);
+    let granted = b.promo_granted_cents as f64 / 100.0;
+    let used_pct = (granted > 0.0).then(|| (((granted - promo_left) / granted) * 100.0).round() as i32);
+    let elapsed_pct = b.period.map(|(s, e)| (((now - s) / (e - s)) * 100.0).floor() as i32);
+    Some(CreditView { used_pct, elapsed_pct, stale })
+}
+
+/// Opens a Console tab through yUserscripty when the real reading is stale, at most once per
+/// CREDIT_OPEN_EVERY_SECONDS (a marker file keeps the time of the last try). Does nothing
+/// when the yUserscripty folder is unknown. The command runs detached; this process does
+/// not wait for it.
+fn open_console_if_stale(stale: bool, now: f64) {
+    if !stale {
+        return;
+    }
+    // the folder of yuserscripty.py: YUSERSCRIPTY_DIR, else what its server recorded
+    let dir = std::env::var_os("YUSERSCRIPTY_DIR").map(std::path::PathBuf::from).or_else(|| {
+        let p = yus_home()?.join("install-dir");
+        let s = std::fs::read_to_string(p).ok()?;
+        let s = s.trim();
+        (!s.is_empty()).then(|| std::path::PathBuf::from(s))
+    });
+    let Some(dir) = dir else { return };
+    let Some(state) = credit_state_dir() else { return };
+    let marker = state.join("console-open-at");
+    let last = std::fs::read_to_string(&marker).ok().and_then(|s| s.trim().parse::<f64>().ok()).unwrap_or(0.0);
+    if now - last < CREDIT_OPEN_EVERY_SECONDS {
+        return;
+    }
+    let _ = std::fs::create_dir_all(&state);
+    if std::fs::write(&marker, format!("{}", now as u64)).is_err() {
+        return; // without the marker every run would open a tab
+    }
+    let script = dir.join("yuserscripty.py");
+    let mut cmd = std::process::Command::new("python");
+    cmd.arg(script)
+        .args(["run", "claude-console-credit", "--open", CONSOLE_BILLING_URL, "--wait", "60"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW);
+    }
+    let _ = cmd.spawn();
+}
+
+/// The two cells of the credit column, read like 7d / 7t: "$d" the share of this month's API
+/// credit used, "$t" the share of its period gone by. No amount: the two shares tell the pace,
+/// and an amount took too much width.
+fn credit_cells(now: f64) -> Option<(String, String)> {
+    let events = yus_home().and_then(|h| read_tail(&h.join("events.jsonl"), CREDIT_EVENTS_TAIL));
+    let ledger = ledger_path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    let view = match events.as_deref().and_then(|e| credit_view(e, &ledger, now)) {
+        Some(v) => v,
+        None => {
+            // never read: try to get a first reading, show nothing meanwhile
+            open_console_if_stale(true, now);
+            return None;
+        }
+    };
+    open_console_if_stale(view.stale, now);
+    let line1 = stat("$d", view.used_pct?);
+    let line2 = view.elapsed_pct.map(|p| stat("$t", p)).unwrap_or_default();
+    Some((line1, line2))
 }
 
 fn main() {
@@ -965,14 +1158,12 @@ fn main() {
     let has_rl = rate_limits.is_some();
 
     // Rate limits
-    let (usage5h, elapsed5h, usage7d, elapsed7d) = if let Some(ref rl) = rate_limits {
-        let u5 = rl.five_hour.as_ref().and_then(|w| w.used_percentage).unwrap_or(0.0).floor() as i32;
-        let e5 = rl.five_hour.as_ref().map(|w| elapsed_pct(&w.resets_at, FIVE_HOURS)).unwrap_or(0);
+    let (usage7d, elapsed7d) = if let Some(ref rl) = rate_limits {
         let u7 = rl.seven_day.as_ref().and_then(|w| w.used_percentage).unwrap_or(0.0).floor() as i32;
         let e7 = rl.seven_day.as_ref().map(|w| elapsed_pct(&w.resets_at, SEVEN_DAYS)).unwrap_or(0);
-        (u5, e5, u7, e7)
+        (u7, e7)
     } else {
-        (0, 0, 0, 0)
+        (0, 0)
     };
 
     let model = model_short_with_rules(&model_raw, &rules.model);
@@ -1039,28 +1230,27 @@ fn main() {
         format!("{} {} {}", pad_right(&prefix1, pw), pad_right(&add_str, aw), pad_left(&sub_str, sw)),
         format!("{} {} {}", pad_right(&cx_stat, pw), pad_right(&in_str, aw), pad_left(&out_str, sw)),
     ];
-    let col_c = [
-        if has_rl { stat("5h", usage5h) } else { format!("5h{LOADING}") },
-        if has_rl { stat("5t", elapsed5h) } else { format!("5t{LOADING}") },
-    ];
     let col_r = [
         if has_rl { stat("7d", usage7d) } else { format!("7d{LOADING}") },
         if has_rl { stat("7t", elapsed7d) } else { format!("7t{LOADING}") },
     ];
 
     let pad_l = col_l.iter().map(|s| display_width(s)).max().unwrap_or(0);
-    let pad_c = col_c.iter().map(|s| display_width(s)).max().unwrap_or(0);
     let pad_r = col_r.iter().map(|s| display_width(s)).max().unwrap_or(0);
+    // Claude API credit left (only once a real balance has been read)
+    let credit = credit_cells(now_unix());
 
     let mut out = String::new();
     for i in 0..2 {
         let _ = write!(
             out,
-            "{}  {}  {}",
+            "{}  {}",
             pad_right(&col_l[i], pad_l),
-            pad_right(&col_c[i], pad_c),
             pad_right(&col_r[i], pad_r),
         );
+        if let Some((c1, c2)) = &credit {
+            let _ = write!(out, "  {}", if i == 0 { c1 } else { c2 });
+        }
         if i == 0 {
             out.push('\n');
         }
@@ -1076,6 +1266,64 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const BALANCE_LINE: &str = r#"{"kind": "event", "part": "claude-console-credit", "host": "platform.claude.com", "event": "balance", "data": {"at": "2026-12-08T01:16:28.513Z", "orgs": [{"org": "o", "promo": [{"name": "API credit", "remaining_cents": 4125, "granted_cents": 20000, "granted_at": "2026-12-01T00:00:00Z", "expires_at": "2999-12-18T00:00:00Z"}], "purchased_cents": 500, "total_cents": 4625}]}, "at": "2026-12-08T10:16:28"}"#;
+
+    #[test]
+    fn credit_last_balance_takes_the_latest_balance_event() {
+        let older = BALANCE_LINE.replace("4125", "9999").replace("01:16:28.513Z", "00:00:00Z");
+        let other = r#"{"kind": "event", "part": "other-part", "event": "ready", "data": {}}"#;
+        let tail = format!("{older}\n{BALANCE_LINE}\n{other}\n");
+        let b = last_balance(&tail).unwrap();
+        assert_eq!((b.promo_left_cents, b.promo_granted_cents), (4125, 20000));
+        assert!(b.period.is_some());
+        assert_eq!(b.at, parse_iso8601("2026-12-08T01:16:28.513Z").unwrap());
+    }
+
+    #[test]
+    fn credit_expired_promo_is_not_counted() {
+        let line = BALANCE_LINE.replace("2999-12-18", "2000-01-01");
+        let b = last_balance(&line).unwrap();
+        assert_eq!(b.promo_left_cents, 0);
+        assert!(b.period.is_none());
+    }
+
+    #[test]
+    fn credit_used_and_elapsed_shares_compare_like_7d_and_7t() {
+        // a 30-day grant of $200, $50 left, read on day 15 (half the period gone)
+        let line = BALANCE_LINE
+            .replace("2026-12-01T00:00:00Z", "2999-01-01T00:00:00Z")
+            .replace("2999-12-18T00:00:00Z", "2999-01-31T00:00:00Z")
+            .replace("\"remaining_cents\": 4125", "\"remaining_cents\": 5000");
+        let start = parse_iso8601("2999-01-01T00:00:00Z").unwrap();
+        let read_at = format!("{}", "2026-12-08T01:16:28.513Z");
+        let now = start + 15.0 * 86400.0;
+        let line = line.replace(&read_at, "2999-01-16T00:00:00Z");
+        let v = credit_view(&line, "", now).unwrap();
+        assert_eq!(v.used_pct, Some(75));
+        assert_eq!(v.elapsed_pct, Some(50));
+        // a logged cost of $10 after the reading: 80% used
+        let ledger = "{\"at\": \"2999-01-16T01:00:00+00:00\", \"cost_usd\": 10.0}\n";
+        let v = credit_view(&line, ledger, now).unwrap();
+        assert_eq!(v.used_pct, Some(80));
+        // more than the promotional credit left: 100%, not past it
+        let ledger = "{\"at\": \"2999-01-16T01:00:00+00:00\", \"cost_usd\": 70.0}\n";
+        assert_eq!(credit_view(&line, ledger, now).unwrap().used_pct, Some(100));
+    }
+
+    #[test]
+    fn credit_subtracts_only_costs_after_the_reading() {
+        let ledger = "{\"at\": \"2026-12-08T01:00:00+00:00\", \"cost_usd\": 3.0}\n\
+                      {\"at\": \"2026-12-08T02:00:00+00:00\", \"cost_usd\": 1.25}\n\
+                      not json\n";
+        let at = parse_iso8601("2026-12-08T01:16:28.513Z").unwrap();
+        // $41.25 left of $200 read; only the $1.25 after the reading counts: $40.00 left, 80% used
+        let v = credit_view(BALANCE_LINE, ledger, at + 60.0).unwrap();
+        assert_eq!(v.used_pct, Some(80));
+        assert!(!v.stale);
+        let old = credit_view(BALANCE_LINE, "", at + CREDIT_STALE_SECONDS + 1.0).unwrap();
+        assert!(old.stale);
+    }
 
     fn zai_cache(cached_at: u64, failed_at: u64) -> CachedRateLimits {
         CachedRateLimits {
@@ -1132,7 +1380,7 @@ mod tests {
     fn failure_cache_keeps_data_and_skips_network_next_run() {
         let now = 1_000_000;
         let mut prev = zai_cache(now - 3600, 0);
-        prev.rate_limits.as_mut().unwrap().five_hour = Some(Window {
+        prev.rate_limits.as_mut().unwrap().seven_day = Some(Window {
             used_percentage: Some(42.0),
             resets_at: None,
         });
@@ -1141,7 +1389,7 @@ mod tests {
         assert_eq!(c.failed_at, now);
         assert_eq!(c.provider.as_deref(), Some("z.ai"));
         assert_eq!(
-            c.rate_limits.as_ref().and_then(|r| r.five_hour.as_ref()).and_then(|w| w.used_percentage),
+            c.rate_limits.as_ref().and_then(|r| r.seven_day.as_ref()).and_then(|w| w.used_percentage),
             Some(42.0)
         );
         assert!(cache_is_fresh(&c, now + 1));
@@ -1178,7 +1426,7 @@ mod tests {
         // keep the next runs off the network
         let now = 1_000_000;
         let mut prev = zai_cache(now - 3600, 0);
-        prev.rate_limits.as_mut().unwrap().five_hour = Some(Window {
+        prev.rate_limits.as_mut().unwrap().seven_day = Some(Window {
             used_percentage: Some(42.0),
             resets_at: None,
         });
@@ -1187,7 +1435,7 @@ mod tests {
         assert_eq!(m.cached_at, now - 3600);
         assert_eq!(m.failed_at, now);
         assert_eq!(
-            m.rate_limits.as_ref().and_then(|r| r.five_hour.as_ref()).and_then(|w| w.used_percentage),
+            m.rate_limits.as_ref().and_then(|r| r.seven_day.as_ref()).and_then(|w| w.used_percentage),
             Some(42.0)
         );
         assert!(cache_is_fresh(&m, now + FAIL_CACHE_TTL_SECONDS - 1));
@@ -1209,7 +1457,7 @@ mod tests {
         let partial = br#"{"cached_at":1000,"provider":"z.ai","rate_li"#;
         let f = TempFile::new("glm-torn", partial);
         let rl = glm_fetch_failed(f.path(), GlmCacheRead::Unparsable, 2_000, "test");
-        assert!(rl.five_hour.is_none() && rl.seven_day.is_none());
+        assert!(rl.seven_day.is_none());
         assert_eq!(std::fs::read(f.path()).unwrap(), partial);
 
         // a missing cache gets a failure record with null rate_limits
@@ -1424,14 +1672,10 @@ mod tests {
         assert!(rules_needed("Opus 5.5", Some("z.ai")));
     }
 
-    fn rl(pct5: f64) -> RateLimits {
+    fn rl(pct7: f64) -> RateLimits {
         RateLimits {
-            five_hour: Some(Window {
-                used_percentage: Some(pct5),
-                resets_at: Some(serde_json::json!(1791699600)),
-            }),
             seven_day: Some(Window {
-                used_percentage: Some(22.0),
+                used_percentage: Some(pct7),
                 resets_at: Some(serde_json::json!(1792180800)),
             }),
         }
@@ -1461,13 +1705,14 @@ mod tests {
 
     #[test]
     fn rate_limits_cache_compares_values_not_text() {
-        // written by the raw-copy version: integers and extra fields
+        // written by the raw-copy version: integers and extra fields, including
+        // the five_hour window that is no longer read
         let now = 1_000_000;
         let legacy = format!(
             r#"{{"cached_at":{},"rate_limits":{{"five_hour":{{"used_percentage":23,"resets_at":1791699600}},"seven_day":{{"used_percentage":22,"resets_at":1792180800}},"extra":1}}}}"#,
             now - 5
         );
-        assert!(!rate_limits_cache_stale(Some(&legacy), &rl(23.0), now));
+        assert!(!rate_limits_cache_stale(Some(&legacy), &rl(22.0), now));
     }
 
     #[test]
@@ -1498,7 +1743,7 @@ mod tests {
     }
 
     // A type mismatch in an unrelated field must not lose the rate_limits.
-    const STDIN_NULL_COST: &str = r#"{"model":{"display_name":"Opus 5.5"},"cost":{"total_cost_usd":null},"rate_limits":{"five_hour":{"used_percentage":5,"resets_at":1791699600}}}"#;
+    const STDIN_NULL_COST: &str = r#"{"model":{"display_name":"Opus 5.5"},"cost":{"total_cost_usd":null},"rate_limits":{"seven_day":{"used_percentage":5,"resets_at":1792180800}}}"#;
 
     #[test]
     fn parse_input_keeps_rate_limits_when_other_fields_mismatch() {
@@ -1506,14 +1751,13 @@ mod tests {
         assert!(serde_json::from_str::<Input>(STDIN_NULL_COST).is_err());
         let j = parse_input(STDIN_NULL_COST);
         let rl = j.rate_limits.expect("rate_limits kept");
-        let w = rl.five_hour.expect("five_hour kept");
+        let w = rl.seven_day.expect("seven_day kept");
         assert_eq!(w.used_percentage, Some(5.0));
-        assert_eq!(w.resets_at, Some(serde_json::json!(1791699600)));
-        assert!(rl.seven_day.is_none());
+        assert_eq!(w.resets_at, Some(serde_json::json!(1792180800)));
         // the rest falls back to defaults, as before
         assert!(j.model.is_none());
         // a well-formed stdin still parses in full
-        let ok = parse_input(r#"{"model":{"display_name":"Opus 5.5"},"rate_limits":{"five_hour":{"used_percentage":5}}}"#);
+        let ok = parse_input(r#"{"model":{"display_name":"Opus 5.5"},"rate_limits":{"seven_day":{"used_percentage":5}}}"#);
         assert_eq!(ok.model.and_then(|m| m.display_name).as_deref(), Some("Opus 5.5"));
         assert!(ok.rate_limits.is_some());
         // unparsable stdin or no rate_limits: nothing
@@ -1532,7 +1776,7 @@ mod tests {
         cache_rate_limits(dir.to_str(), j.rate_limits.as_ref().unwrap(), 1_000_000);
         let c: RateLimitsCache = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(c.cached_at, 1_000_000);
-        assert_eq!(c.rate_limits.five_hour.and_then(|w| w.used_percentage), Some(5.0));
+        assert_eq!(c.rate_limits.seven_day.and_then(|w| w.used_percentage), Some(5.0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
