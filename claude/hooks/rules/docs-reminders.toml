@@ -1,0 +1,200 @@
+# Reminders to read a document in ~/.claude/docs/ at the moment its work
+# starts. The global CLAUDE.md lists which document to read before which work,
+# but the list was seldom acted on: in 60 days bash.md was read 10 times and
+# git.md 4 times, while Bash ran in almost every session. Each reminder comes
+# once per session and only names the document.
+
+[[rule]]
+id = "doc-powershell-tool"
+event = "PreToolUse"
+tools = '^PowerShell$'
+fields = ["tool_name"]
+all = ['PowerShell']
+action = "context-once"
+once_per = "session"
+message = '''PowerShell のコードを書く前に ~/.claude/docs/powershell.md を読む(読んだなら無視してよい)。'''
+
+[[rule]]
+id = "doc-powershell-file"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.file_path"]
+all = ['\.ps(d|m)?1$']
+action = "context-once"
+once_per = "session"
+message = '''PowerShell のスクリプトを書く前に ~/.claude/docs/powershell.md を読む(読んだなら無視してよい)。'''
+
+[[rule]]
+id = "doc-bash-file"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.file_path"]
+all = ['\.(sh|bash)$']
+action = "context-once"
+once_per = "session"
+message = '''シェルスクリプトを書く前に ~/.claude/docs/bash.md を読む(読んだなら無視してよい)。'''
+
+[[rule]]
+id = "doc-git-history"
+event = "PreToolUse"
+tools = '^Bash$'
+fields = ["tool_input.command"]
+all = ['(^|[^[:alnum:]_-])git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+(rebase|filter-repo|filter-branch|update-index|stash|worktree[[:space:]]+add)([[:space:]]|$)']
+action = "context-once"
+once_per = "session"
+message = '''履歴・index・作業ツリーを書き換える git の操作の前に ~/.claude/docs/git.md を読む(読んだなら無視してよい)。'''
+
+[[rule]]
+id = "doc-cloudflare"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['(^|[^[:alnum:]_-])wrangler([[:space:]]|$)']
+action = "context-once"
+once_per = "session"
+message = '''Cloudflare の操作の前に ~/.claude/docs/cloudflare.md を読む(読んだなら無視してよい)。'''
+
+[[rule]]
+id = "doc-mobile-dev"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['(^|[^[:alnum:]_-])(flutter|adb|gradlew|xcodebuild)([[:space:]]|$)']
+action = "context-once"
+once_per = "session"
+message = '''モバイルアプリのビルド・実行の前に ~/.claude/docs/mobile-dev.md を読む(読んだなら無視してよい)。'''
+
+[[rule]]
+id = "doc-yscoopy"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.file_path"]
+all = ['[\\/]yscoopy[\\/]']
+action = "context-once"
+once_per = "session"
+message = '''Scoop のバケットを変更する前に ~/.claude/docs/yscoopy.md を読む(読んだなら無視してよい)。'''
+
+[[rule]]
+id = "doc-symlinks"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['mklink|ln[[:space:]]+-s|SymbolicLink']
+action = "context-once"
+once_per = "session"
+message = '''シンボリックリンクを作成・変更する前に ~/.claude/docs/symlinks.md を読む(読んだなら無視してよい)。'''
+
+[[rule]]
+id = "doc-mcp-file"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.file_path"]
+all = ['\.mcp\.json$']
+action = "context-once"
+once_per = "session"
+message = '''MCP サーバーの設定を変更する前に ~/.claude/docs/mcp.md を読む(読んだなら無視してよい)。'''
+
+[[rule]]
+id = "doc-mcp-command"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['claude[[:space:]]+mcp[[:space:]]']
+action = "context-once"
+once_per = "session"
+message = '''MCP サーバーの設定を変更する前に ~/.claude/docs/mcp.md を読む(読んだなら無視してよい)。'''
+
+[[rule]]
+id = "doc-oss-contribute"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['gh[[:space:]]+(issue|pr)[[:space:]]+create', '(-R|--repo)[[:space:]=]+[^[:space:]]+/']
+none = ['ycookiey/']
+action = "context-once"
+once_per = "session"
+message = '''ほかの人の repo に Issue・PR を出す前に ~/.claude/docs/oss-contribute.md を読む(読んだなら無視してよい)。'''
+
+[[rule]]
+id = "doc-ascii-diagram"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.content", "tool_input.new_string"]
+all = ['[┌┐└┘├┤┬┴┼─│]{3,}']
+action = "context-once"
+once_per = "session"
+message = '''罫線の図を書くときは ~/.claude/docs/ascii-diagram.md を読む(読んだなら無視してよい)。'''
+
+[[rule]]
+id = "doc-bootstrap"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['(scoop|winget)[[:space:]]+install|npm[[:space:]]+(i|install)[[:space:]]+-g|cargo[[:space:]]+install']
+action = "context-once"
+once_per = "session"
+message = '''アプリ・道具を導入するなら、ほかの環境でも再現できるように ~/.claude/docs/bootstrap.md を読む(読んだなら無視してよい)。'''
+
+[[rule]]
+id = "doc-gate-and-test"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.file_path"]
+all = ['\.(test|spec)\.[jt]sx?$|[\\/]tests?[\\/]']
+action = "context-once"
+once_per = "session"
+message = '''テスト・検査を書く前に ~/.claude/docs/gate-and-test.md を読む(読んだなら無視してよい)。'''
+
+# A count made by a pattern was recorded without a look at what the pattern matched: it also counted the
+# same words in another context, and the number went into a record and a reply.
+# A rule reads one field (the first that is not empty), so the text being written is matched, not the file's
+# name: a document that quotes such code gets the note too, once in a session.
+[[rule]]
+id = "count-by-pattern-check"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.content", "tool_input.new_string"]
+all = [
+  're\.(findall|finditer|search|match|compile)\(|\.matchAll\(|\.match\(|grep[[:space:]]+-[A-Za-z]*[cE]|Select-String',
+  'Counter\(|len\(|\+=[[:space:]]*1|wc[[:space:]]+-l|\.length|\.Count|uniq[[:space:]]+-c',
+]
+action = "context-once"
+once_per = "session"
+message = '''パターン(正規表現など)で数えるツールを作成している。件数を記録・返答に書く前に、一致した文字列を種類ごとに出力して(sort | uniq -c など)、意図しない一致が無いかを確認する。0 件・「無い」と書く前に、記録の実物を数十行読み、探している現象がどんな行の並びで残るか(同じ行の繰り返しなど)を確認する。数える条件で対象を絞ったら、外れた件数も出力し、結論はその条件の中で言えることとして書く。ツールが出力できなかったことを、対象の不足として書く前に、対象のコードと文書でその機能を探す(~/.claude/docs/gate-and-test.md の 24)。'''
+
+# An order of priority was written from counts by label (the wording of an error), without a look at the
+# lines under each label: most lines of the largest label belonged to another item, and the item put second
+# had no line at all, because the tool that made the counts had dropped it without a word.
+[[rule]]
+id = "rank-from-counts-check"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.content", "tool_input.new_string"]
+all = ['多い順|件数の順|頻度の順|使う回数']
+action = "context-once"
+once_per = "session"
+message = '''件数から順位・優先順位を書いている。分類名(エラーメッセージ・ラベル)ごとの件数をそのまま順位にする前に、各分類に該当する行を並べ、順位を付ける単位(機能・原因)で数え直す。分類に現れない対象(ツールが警告を出さずに除外したもの)は、元の資料で数える(~/.claude/docs/gate-and-test.md の 24)。'''
+
+# A search result's summary is not the article: words such as "common" or
+# "the convention" were written from summaries alone.
+[[rule]]
+id = "websearch-summary-note"
+event = "PostToolUse"
+tools = '^WebSearch$'
+fields = ["tool_name"]
+all = ['WebSearch']
+action = "context-once"
+once_per = "session"
+message = '''検索結果の要約は、記事を読んだことにならない。「一般的」「慣習」「〜とされている」と記載する前に記事を開き、対象の読者と該当の文を確認する。読んでいない場合は「検索結果の要約による」と記載する。'''
+
+# --tags, --all and --mirror also send local backup refs and re-tagged
+# releases; where a tag push starts a release workflow, the assets are rebuilt
+# and the hashes in the package manifests stop matching.
+[[rule]]
+id = "push-all-tags-guard"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['(^|[^[:alnum:]_-])git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+push([[:space:]][^|;&]*)?[[:space:]](--tags|--all|--mirror)([[:space:]]|$)']
+action = "deny-once"
+message = '''--tags・--all・--mirror は、手元のバックアップの ref や付け直した tag もまとめて送信する。tag の push で release の workflow が動く repo では、asset が再生成され、配布先のハッシュと一致しなくなる。branch と tag を名前で指定して push する(~/.claude/docs/git.md の filter-branch の節)。'''

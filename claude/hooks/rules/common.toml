@@ -13,10 +13,25 @@ builtins = [
   "askuser-label-guard",
   "sendfile-to-ysidepaney",
   "stage-own-edit-reminder",
+  # git add of a file with changes this session did not make with Edit or
+  # Write (a file rewritten from the shell); see stage-own-edit-reminder.
+  "git-add-own-check",
   "push-check-reminder",
   "post-push-reminder",
   "head-truncation-reminder",
+  # Output lines that reached the width of the last cut -c, whose rest may
+  # be cut off: read them in full before concluding from them.
+  "cut-truncation-reminder",
   "label-guard",
+  # Option IDs (A1, DH2) used without saying in the same reply what they
+  # are, as when defined only in an earlier reply.
+  "label-undefined-guard",
+  # Options listed as items whose IDs do not run 1, 2, ... in each series,
+  # or a lone numbered option (yhooky 0.22.0).
+  "label-series-guard",
+  # An option ID in a short prompt that the previous reply did not use: ask
+  # which option is meant instead of reading it as a typo.
+  "label-reply-guard",
   "language-guard",
   # Records what a turn leaves running, for the your-turn plugin
   # (dotfiles/claude/plugins); resident commands in ../turn-state.toml.
@@ -24,9 +39,19 @@ builtins = [
   # Native Japanese verbs in text for other people (docs/external-japanese.md
   # rule 19); reads the UniDic folder installed beside yhooky.exe.
   "wago-verb-reminder",
+  # Words the table docs/avoid-words.tsv says not to use in outgoing text,
+  # with what to say instead.
+  "avoid-words-reminder",
   # Personal words in commits about to be pushed; the list is
   # ~/.claude/private-words.toml, kept out of every repository.
   "private-word-guard",
+  # A long heredoc holding single quotes, which the Bash tool's wrapping can
+  # fail on before anything runs (docs/bash.md).
+  "heredoc-size-guard",
+  # In a public repository: a note on the language and usual form of text
+  # for readers, the first time a file is written or a PR / release is made
+  # (docs/public-repo.md).
+  "public-repo-writing-reminder",
 ]
 
 # The Bash tool runs commands where errexit has no effect, so `set -e`
@@ -38,7 +63,7 @@ tools = '^Bash$'
 fields = ["tool_input.command"]
 all = ['(^|[^[:alnum:]_-])set[[:space:]]+(-[[:alpha:]]*e|-o[[:space:]]+errexit)']
 action = "context"
-message = '''Bash ツールでは set -e が効かない(errexit の効かない文脈で実行される。( set -e; false; echo after ) でも after が出る)。失敗で止めたい手順は && でつなぐか、各段の後で終了コードを確かめる。複数の検査を流して最後の結果だけを見ると、途中の失敗を見逃す。'''
+message = '''Bash ツールでは set -e が効かない(errexit の効かない文脈で実行される。( set -e; false; echo after ) でも after が出力される)。失敗時に停止させたい手順は && で連結するか、各コマンドの後で終了コードを確認する。複数の検査を実行して最後の結果だけを確認すると、途中の失敗を見逃す。'''
 
 # Windows' Python turns \n into \r\n when writing in text mode, so
 # replacing an LF file makes every line CRLF (docs/bash.md had it, and it
@@ -56,7 +81,7 @@ fields = ["tool_input.command"]
 all = ['''write_text\(|open\([^)]*["'](w|a|x)[t+]?["']''']
 none = ['newline=']
 action = "deny"
-message = '''Windows の Python は text mode の書き込み(Path.write_text / open(p, "w"))で \n を \r\n に変える。LF のファイルを書き換えると全行が CRLF になる。read_bytes().decode() → write_bytes(s.encode())、または open(p, "w", newline="") を使う(CRLF で書きたいなら newline="\r\n" と明示すれば通る)。書いた後は file <path> か git ls-files --eol <path> で確かめる(docs/bash.md)。'''
+message = '''Windows の Python は text mode の書き込み(Path.write_text / open(p, "w"))で \n を \r\n に変換する。LF のファイルを書き換えると全行が CRLF になる。read_bytes().decode() → write_bytes(s.encode())、または open(p, "w", newline="") を使う(CRLF で書き込みたいなら newline="\r\n" と明示すれば通る)。書き込んだ後は file <path> か git ls-files --eol <path> で確認する(docs/bash.md)。'''
 
 [[rule]]
 id = "crlf-write-reminder"
@@ -66,7 +91,33 @@ fields = ["tool_input.content"]
 all = ['''write_text\(|open\([^)]*["'](w|a|x)[t+]?["']''']
 none = ['newline=']
 action = "context"
-message = '''Windows の Python は text mode の書き込み(Path.write_text / open(p, "w"))で \n を \r\n に変える。LF のファイルを書き換えると全行が CRLF になる。read_bytes().decode() → write_bytes(s.encode())、または open(p, "w", newline="") を使う。書いた後は file <path> か git ls-files --eol <path> で確かめる(docs/bash.md)。'''
+message = '''Windows の Python は text mode の書き込み(Path.write_text / open(p, "w"))で \n を \r\n に変換する。LF のファイルを書き換えると全行が CRLF になる。read_bytes().decode() → write_bytes(s.encode())、または open(p, "w", newline="") を使う。書き込んだ後は file <path> か git ls-files --eol <path> で確認する(docs/bash.md)。'''
+
+# Read with newline="", a file of a working tree under core.autocrlf keeps its
+# CRLF, so a script matching on "\n" finds nothing: a patch script failed this
+# way on a file that git checkout had just written back. The crlf rules above
+# stay quiet once newline= is given, so this one covers that case.
+[[rule]]
+id = "crlf-match-reminder"
+event = "PreToolUse"
+tools = '^Write$'
+fields = ["tool_input.content"]
+all = ['''newline=(''|"")''']
+none = ['\\r\\n']
+action = "context"
+message = '''newline="" で読み込むと、core.autocrlf の作業ツリーのファイル(git checkout・stash・git archive の後のものを含む)は CRLF のまま読み込まれ、\n で照合する置換が失敗する。照合の前に \r\n を \n に統一し、書き込むときに元の改行に戻す(docs/bash.md の「autocrlf の作業ツリーは CRLF」)。'''
+
+# Choices between looks were explained in prose and then in text mock-ups, and
+# the user could not tell them apart either way; only screenshots of each one
+# settled it. The rule for when to show the real thing is in docs/ui-design.md.
+[[rule]]
+id = "visual-options-reminder"
+event = "PreToolUse"
+tools = '^AskUserQuestion$'
+fields = ["tool_input.questions"]
+all = ['見た目|描き方|出し方|レイアウト|配色|色分け|デザイン']
+action = "context"
+message = '''見た目の案を選んでもらうなら: 違いが見た目だけで決まり、既存の画面に一時的な切り替えを追加して撮影できる案は、言葉で説明する前に全部を撮影して並べる。作り込みが必要なら推奨の 1 案だけ撮影する。文字の説明が伝わらなかったら、次は実物にする(docs/ui-design.md の「確かめ方」)。'''
 
 # Get-WinUserLanguageList writes its list as one object: piped straight on
 # or looped over directly, the whole list is one item and filtering by
@@ -79,7 +130,7 @@ tools = '^(Bash|PowerShell|Write)$'
 fields = ["tool_input.command", "tool_input.content"]
 all = ['''(^|[^($[:alnum:]-])Get-WinUserLanguageList[[:space:]]*\||in[[:space:]]+Get-WinUserLanguageList[[:space:]]*\)''']
 action = "context"
-message = '''Get-WinUserLanguageList は一覧を 1 つのまとまりとして出す。直接パイプに流す(Get-WinUserLanguageList | ? {...})・foreach ($x in Get-WinUserLanguageList) では、一覧全体が 1 つの項目になり、言語ごとに選べない。(Get-WinUserLanguageList) | ... と括弧で包むか、$l = Get-WinUserLanguageList としてから foreach ($x in $l) / $l.Where({...}) を使う。'''
+message = '''Get-WinUserLanguageList は一覧を 1 つのオブジェクトとして出力する。直接パイプに渡す(Get-WinUserLanguageList | ? {...})・foreach ($x in Get-WinUserLanguageList) では、一覧全体が 1 つの項目になり、言語ごとに選択できない。(Get-WinUserLanguageList) | ... と括弧で囲むか、$l = Get-WinUserLanguageList としてから foreach ($x in $l) / $l.Where({...}) を使う。'''
 
 # A CommunityDragon character bin holds several CharacterRecords with
 # different values; `grep | head -1` reads one that is not Root
@@ -91,7 +142,7 @@ tools = '^(Bash|WebFetch)$'
 fields = ["tool_input.command", "tool_input.url"]
 all = ['communitydragon', '(?i)/characters/']
 action = "context"
-message = '''CommunityDragon の character bin は CharacterRecord を複数持ち、record ごとに値が違う (例: sru_red の Root 2300 / 別 record 5000、sru_blue の Root 2300 / 3750)。SR の値は key `Characters/<Name>/CharacterRecords/Root` の record から読む。grep -o ... | head -1 で先頭を拾わない (docs/league-game-data.md)。'''
+message = '''CommunityDragon の character bin は CharacterRecord を複数持ち、record ごとに値が異なる (例: sru_red の Root 2300 / 別 record 5000、sru_blue の Root 2300 / 3750)。SR の値は key `Characters/<Name>/CharacterRecords/Root` の record から読み取る。grep -o ... | head -1 で先頭を取得しない (docs/league-game-data.md)。'''
 
 # `python -I` also turns off the user site (pip --user), so what is
 # installed there cannot be imported; `python -E -P -B` keeps it (-B: -E also ignores
@@ -103,7 +154,36 @@ tools = '^Bash$'
 fields = ["tool_input.command"]
 all = ['(^|[[:space:];&|(/])(python[0-9.]*|py)(\.exe)?[[:space:]]+(-[A-Za-z]+[[:space:]]+)*-[A-Za-z]*I']
 action = "context"
-message = '''python -I は user site (pip --user、AppData/Roaming/Python) も無効にするので、そこに入れた numpy 等が import できない。目的がスクリプトのフォルダや cwd を sys.path に入れないことなら python -E -P -B (3.11+) で足り、user site は残る。-B は、-E が PYTHONDONTWRITEBYTECODE も無視して __pycache__ を作るのを防ぐ (docs/bash.md)。'''
+message = '''python -I は user site (pip --user、AppData/Roaming/Python) も無効にするので、そこにインストールした numpy 等が import できない。目的がスクリプトのフォルダや cwd を sys.path に追加しないことなら python -E -P -B (3.11+) で足り、user site は残る。-B は、-E が PYTHONDONTWRITEBYTECODE も無視して __pycache__ を作成するのを防ぐ (docs/bash.md)。'''
+
+# `python -` fed by a heredoc: an empty body starts the REPL in Git Bash, which never
+# ends and filled the tool's output with hundreds of MB (happened twice). Lines are
+# matched one by one, so the rule cannot see whether the body is empty.
+# Arguments may sit between `-` and `<<` (`python -E -B - "$dir" <<'EOF'` slipped
+# past the first form and hung the REPL, 2026-12-03).
+# An option may take a value (`python -X utf8 - <<'EOF'` slipped past the form that
+# read options as `-letters` only, 2026-12-06). A redirect may sit there too
+# (`python - 2>/dev/null <<'EOF'`, 2026-12-04).
+[[rule]]
+id = "python-stdin-heredoc-guard"
+event = "PreToolUse"
+tools = '^Bash$'
+fields = ["tool_input.command"]
+all = ['(^|[[:space:];&|(/])(python[0-9.]*|py)(\.exe)?([[:space:]]+-([XW][[:space:]]+[^[:space:]-][^[:space:]]*|[A-Za-z]+))*[[:space:]]+-([[:space:]]+("[^"]*"|[0-9]*>&?[^[:space:]|;&<>]*|[^[:space:]|;&<>"-][^[:space:]|;&<>]*))*[[:space:]]*<<']
+action = "deny-once"
+message = '''python - に heredoc を渡さない。内容が空のまま渡すと、Git Bash では python の対話モード(REPL)が起動して終了せず、出力が数百 MB に達する。スクリプトは Write でファイルに保存して python <file> で実行する。意図どおりなら同じコマンドを再実行すれば通る(docs/bash.md)。'''
+
+# `python -` with nothing on stdin (no heredoc, no pipe, no `<`): a leftover
+# `python - 2>/dev/null;` at the head of a command started the REPL and hung until the
+# tool's 120 s timeout. Matches only at the head of a command, so `... | python -` passes.
+[[rule]]
+id = "python-stdin-empty-guard"
+event = "PreToolUse"
+tools = '^Bash$'
+fields = ["tool_input.command"]
+all = ['(^|;|&&|\|\||\()[[:space:]]*(python[0-9.]*|py)(\.exe)?([[:space:]]+-([XW][[:space:]]+[^[:space:]-][^[:space:]]*|[A-Za-z0-9.]+))*[[:space:]]+-([[:space:]]+[0-9]*>[^;&|<]*)*[[:space:]]*($|;|&|\|)']
+action = "deny-once"
+message = '''stdin を接続しない python - は、Git Bash では python の対話モード(REPL)が起動して終了せず、Bash ツールのタイムアウトまで待つ。削除漏れなら削除する。スクリプトは Write でファイルに保存して python <file> で実行する。stdin に渡すなら … | python - か python - < file にする。意図どおりなら同じコマンドを再実行すれば通る(docs/bash.md)。'''
 
 # Windows + pnpm: `git worktree remove` fails on the junctions in
 # node_modules, and rm -rf can follow them.
@@ -114,7 +194,7 @@ tools = '^Bash$'
 fields = ["tool_input.command"]
 all = ['(^|[^[:alnum:]_-])git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+worktree[[:space:]]+remove([[:space:]]|$)']
 action = "context"
-message = '''worktree の後片付け: pnpm の node_modules(junction)があると git worktree remove は "Directory not empty" で失敗するが、登録は外れる。残ったフォルダは cmd //c "rmdir /s /q C:\path" で消す(junction はリンクだけ消し、先をたどらない)。rm -rf は junction の扱いが環境依存で、link: 依存の先(兄弟の checkout 等)を消しうるので使わない。詳細 ~/.claude/docs/git.md の「部分 stage の単独検証と worktree の後片付け」'''
+message = '''worktree の後片付け: pnpm の node_modules(junction)があると git worktree remove は "Directory not empty" で失敗するが、登録は解除される。残ったフォルダは cmd //c "rmdir /s /q C:\path" で削除する(junction はリンクだけ削除し、リンク先をたどらない)。rm -rf は junction の扱いが環境依存で、link: 依存のリンク先(同じ階層の checkout 等)を削除しうるので使わない。詳細 ~/.claude/docs/git.md の「部分 stage の単独検証と worktree の後片付け」'''
 
 # `git worktree remove --force` can follow a junction inside the worktree
 # (e.g. node_modules linked to the main checkout) and delete what it points
@@ -129,7 +209,7 @@ all = [
   '[[:space:]](--force|-f)([[:space:]]|$)',
 ]
 action = "deny"
-message = '''git worktree remove --force は、worktree の中の junction (つないだ node_modules 等) をたどって、つないだ先 (本体の node_modules など) の中身まで消すことがある (実例: 本体の node_modules から 142 パッケージと .bin が消えた)。先に junction をリンクだけ外す (PowerShell: (Get-Item <worktree>\node_modules -Force).Delete()、または cmd //c rmdir <worktree>\node_modules)。その後 --force なしで git worktree remove を実行し、消えない残骸は cmd //c "rmdir /s /q C:\path" で消す (~/.claude/docs/git.md の「部分 stage の単独検証と worktree の後片付け」)。'''
+message = '''git worktree remove --force は、worktree の中の junction (リンクした node_modules 等) をたどって、リンク先 (本体の node_modules など) の中身まで削除することがある (実例: 本体の node_modules から 142 パッケージと .bin が削除された)。先に junction をリンクだけ解除する (PowerShell: (Get-Item <worktree>\node_modules -Force).Delete()、または cmd //c rmdir <worktree>\node_modules)。その後 --force なしで git worktree remove を実行し、削除されずに残ったフォルダは cmd //c "rmdir /s /q C:\path" で削除する (~/.claude/docs/git.md の「部分 stage の単独検証と worktree の後片付け」)。'''
 
 # Agent with isolation: "worktree" (forks / subagents in their own worktree).
 # Seen with 4 parallel forks: every worktree branched from the repo's first
@@ -142,7 +222,118 @@ tools = '^Agent$'
 fields = ["tool_input.isolation"]
 all = ['^worktree$']
 action = "context"
-message = '''isolation: worktree の agent に渡す prompt に入れる: (1) worktree が今の HEAD でなく古い commit (実例: repo の最初の commit) から作られることがある。今の HEAD の hash を書き、作業前に git log -1 で確かめて違えば git reset --hard <hash> させる (2) 並列で画面を確かめるなら、Claude in Chrome は 1 つを取り合ってタブの組が消え・スクリーンショットが時間切れになるので、headless の Playwright (skill ui-visual-check の scripts/node_modules) を使わせる (3) 並列の agent が同じファイルを触るなら、処理は新しいファイルに分け、元のファイルの変更は呼び出しの差し替えだけにさせる。処理の順序を変える変更 (描画の順など) は 1 つの agent にまとめる (取り込みで大きく衝突する)。node_modules は worktree に無いので junction で足し、後片付けは junction を先に外す (worktree-remove の規則)。'''
+message = '''isolation: worktree の agent に渡す prompt に含める: (1) worktree が現在の HEAD でなく古い commit (実例: repo の最初の commit) から作成されることがある。現在の HEAD の hash を書き、作業前に git log -1 で確認して異なれば git reset --hard <hash> させる (2) 並列で画面を確認するなら、Claude in Chrome は 1 つを取り合ってタブグループが消え・スクリーンショットがタイムアウトになるので、headless の Playwright (skill ui-visual-check の scripts/node_modules) を使わせる (3) 並列の agent が同じファイルを変更するなら、処理は新しいファイルに分け、元のファイルの変更は呼び出しの差し替えだけにさせる。処理の順序を変える変更 (描画の順など) は 1 つの agent にまとめる (マージで大きく衝突する)。node_modules は worktree に無いので junction で追加し、後片付けは junction を先に解除する (worktree-remove の規則)。'''
+
+# An agent asked to build a screen showed a value (a time, how long until
+# it) with labels of its own instead of the format function the other
+# screens use, and the screens disagreed. The brief had not asked for
+# the existing parts. deny-once: a context note arrives only after the
+# agent has started. A brief that only asks for findings (a review) builds
+# nothing, so its read-only words let it pass.
+[[rule]]
+id = "agent-ui-reuse-reminder"
+event = "PreToolUse"
+tools = '^Agent$'
+fields = ["tool_input.prompt"]
+all = ['([.]tsx|[.]vue|[Cc]omponent|画面|UI)', '(実装|作って|作る|直して|直す|足して|足す|[Ii]mplement|[Bb]uild)']
+none = ['既存の(部品|関数|component)', '読むだけ', '指摘だけ', '直さず', '修正しない', '読み取り専用', '(一切)?変えない', '書き込みにあたる操作']
+action = "deny-once"
+message = '''画面を作成・修正する agent への指示に「同じ種類の値(日時・締切までの残り・状態など)は、既存の部品・format 関数を grep で探して使う。新しいラベルや言い回しを作らない」を含めたか。含めていなければ追加して再実行する(実例: 公開時刻の表示で、他の画面の残り時間の関数を使わず独自のラベルを作成し、画面間で表示が統一されなかった)。'''
+
+# An agent built screens without the design guidelines in
+# docs/ui-design.md: a button took a row of its own and a status mark added
+# a line to every tile, which the user then had removed (2026-11-03). The
+# brief had not named the document, and an agent does not read it unasked.
+# A brief that only asks for findings (a review) builds nothing, so its
+# read-only words let it pass. So do the words of a brief that reads a
+# web app's screen without changing it ("設定は一切変えない", a settings
+# review through a browser stopped four times, 2026-11-28).
+[[rule]]
+id = "agent-ui-design-reminder"
+event = "PreToolUse"
+tools = '^Agent$'
+fields = ["tool_input.prompt"]
+all = ['([.]tsx|[.]vue|[Cc]omponent|画面|UI)', '(実装|作って|作る|直して|直す|足して|足す|[Ii]mplement|[Bb]uild)']
+none = ['ui-design', '読むだけ', '指摘だけ', '直さず', '修正しない', '読み取り専用', '(一切)?変えない', '書き込みにあたる操作']
+action = "deny-once"
+message = '''画面を作成・修正する agent への指示に「~/.claude/docs/ui-design.md を読み、その指針に沿って作る」を含めたか。含めていなければ追加して再実行する。agent は、指示に書かれない限りこの文書を読まない。'''
+
+# A survey agent was told what to collect but not what the user wanted to
+# see in the results (a section like one site's casters list); it gathered
+# sites on other grounds and was run again (2026-10-31). Whether the brief
+# carries the intent needs judgment, so this only stops once to ask.
+[[rule]]
+id = "agent-survey-intent-reminder"
+event = "PreToolUse"
+tools = '^Agent$'
+fields = ["tool_input.prompt"]
+all = ['(調査|調べ|集め|収集|[Rr]esearch|[Ss]urvey|[Cc]ollect)']
+action = "deny-once"
+message = '''調査・収集する agent への指示に、ユーザーがその結果で何をしたいか(見たいもの・判断に使う点)と、不要なものを書いたか。会話でユーザーが示した例(気に入ったサイト・サンプル)は、どこが良かったかまで条件として書く。画像を収集させるなら、全部を 1 ページで閲覧できる一覧(説明なしでよい)も作成させ、報告と一緒にユーザーへ渡す。書いていれば、そのまま再実行すれば通る。'''
+
+# Agents run side by side each made a helper folder of the same name in the
+# scratchpad and overwrote each other's scripts (2026-11-23). docs/agent-team.md
+# had the rule, but it is read for agent teams, not for a few background
+# agents. Only the prompt can be matched (fields take the first non-empty
+# value), so any brief that sends an agent to the scratchpad stops once.
+[[rule]]
+id = "agent-workdir-reminder"
+event = "PreToolUse"
+tools = '^Agent$'
+fields = ["tool_input.prompt"]
+all = ['(?i)scratchpad']
+none = ['作業フォルダ', '(?i)work(ing)? (dir|folder)']
+action = "deny-once"
+message = '''agent に scratchpad を使わせるなら、その agent 専用の作業フォルダ(<scratchpad>/<作業>/<対象>/)を指示に書いたか。並行して実行される agent が同じ名前のフォルダを作成すると、補助スクリプトを上書きし合う(docs/agent-team.md の「原則・ルール」)。1 体だけでも書いておく。書いていれば、そのまま再実行すれば通る。'''
+
+# An agent started a long check in the background, answered that it was
+# running, and went idle; it never sent the result, and the user had to ask
+# whether it was still working. The brief has to say that the agent waits
+# for what it starts and reports before it stops.
+# Agents without Bash (web-fetch, claude-code-guide) start nothing in the
+# background; they were stopped on every call (2026-12).
+[[rule]]
+id = "agent-report-on-finish"
+event = "PreToolUse"
+tools = '^Agent$'
+fields = ["tool_input.prompt"]
+none = ['終わったら.{0,20}返', '完了.{0,10}(返|報告)', '結果を返', '(?i)report (back|when)', '(?i)return .{0,30}results?']
+also = [{ fields = ["tool_input.subagent_type"], none = ['^(web-fetch|claude-code-guide)$'] }]
+action = "deny-once"
+message = '''agent への指示に「長い処理(テスト・撮影・デプロイ)は裏で起動して並行で進めてよい。ただし、返信して止まる前に、その処理が終わったことを出力の file を見る until の繰り返しで確かめ、結果を返してから止まる。完了の通知は届かない」を書いたか。subagent には裏の処理の完了の通知が届かず、「通知を待つ」と返して止まると、終わっても再開しない(docs/agent-team.md)。書いていれば、そのまま再実行すれば通る。'''
+
+# A brief that tells a subagent to write its report to a file: general-purpose
+# subagents were refused the report-file write and returned the report in the
+# reply instead (five reviewers, 2026-11). The caller saves the reply.
+[[rule]]
+id = "agent-report-file"
+event = "PreToolUse"
+tools = '^Agent$'
+fields = ["tool_input.prompt"]
+all = ['''報告ファイル|(?i:report file)''']
+action = "deny-once"
+message = '''subagent は報告のファイルを書き込めないことがある(general-purpose でブロックされた、2026-11)。報告は返信の本文で返させ、受け取った側がすぐ scratchpad に書き込む(~/.claude/docs/context-management.md)。修正したら、同じ操作を再実行すれば通る。'''
+
+# The same guidelines for screens Claude edits itself: once per session is
+# enough to bring the document to mind; on every file it would repeat.
+# It stops once rather than adding context: as context it was passed by
+# unread, and a level mark got a line of its own and a refusal and a note
+# went out as one wording each, which the user then had redone (2026-11-28).
+# The contents of a sample come from the real thing: a shape chosen on
+# made-up candidates did not hold for the real ones, which differed from
+# one another in different places (2026-12-08).
+[[rule]]
+id = "ui-design-edit-reminder"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.file_path"]
+# Terminal screens too: a statusline column's labels and amount were added in one version
+# without options (Rust code, so the web extensions above did not match; 2026-12-08).
+all = ['[.](tsx|jsx|vue|svelte|css|html)$|statusline|[/\\]tui[/\\]']
+none = ['[.](test|spec|stories)[.]']
+action = "deny-once"
+once_per = "session"
+message = '''画面の見た目(端末の statusline・TUI を含む)を作成・修正するなら、先に ~/.claude/docs/ui-design.md を読み、その指針(情報の量・形と記号・操作・確かめ方)に照らし合わせる。ユーザーがまだ決めていない要素や文を追加するなら、1 案で提示せず、案を並べて撮影する。見本に入れる中身(候補・一覧・件数など、プログラムやサービスが出すもの)は、本番と同じ手段で取った実物から入れる。作った中身で形を決めてもらわない。読んだら同じ編集を再実行すれば通る。見た目に関わらない編集なら、そのまま再実行してよい。'''
 
 # Git Bash turns a lone `/c` into `C:/`, so `cmd.exe /c ...` opens cmd's
 # interactive screen and waits.
@@ -155,7 +346,7 @@ all = ['(^|[^[:alnum:]_./-])cmd([.]exe)?[[:space:]]+/[[:alpha:]]([[:space:]]|$)'
 none = ['MSYS2_ARG_CONV_EXCL', 'MSYS_NO_PATHCONV']
 group = "msys-switch"
 action = "deny"
-message = '''Git Bash は cmd の /c を C:/ に変えるので、cmd が対話の画面で起動して止まる。cmd.exe //c ... と書くか、MSYS2_ARG_CONV_EXCL='*' を付ける(ファイルを既定のアプリで開くなら PowerShell の Start-Process、フォルダなら explorer.exe も可)。詳細 ~/.claude/docs/bash.md の「MSYS パス変換」'''
+message = '''Git Bash は cmd の /c を C:/ に変換するので、cmd が対話モードで起動したまま終了しない。cmd.exe //c ... と書くか、MSYS2_ARG_CONV_EXCL='*' を付ける(ファイルを既定のアプリで開くなら PowerShell の Start-Process、フォルダなら explorer.exe も可)。詳細 ~/.claude/docs/bash.md の「MSYS パス変換」'''
 
 # Git Bash also rewrites a `/Switch` argument given to any native program:
 # `/ErrorStdOut` reaches AutoHotkey as `C:/.../git/<ver>/ErrorStdOut`, which
@@ -174,20 +365,80 @@ all = ['(?i)([.]exe[\x22\x27]?([[:space:]]+[^;&|<>[:space:]\x22\x27]+)*|(^|[;&|(
 none = ['MSYS2_ARG_CONV_EXCL', 'MSYS_NO_PATHCONV']
 group = "msys-switch"
 action = "deny"
-message = '''Git Bash は Windows のプログラムに渡す /Switch 形式の引数を、パスに変える(例: AutoHotkey64.exe /ErrorStdOut は C:/.../git/<版>/ErrorStdOut になり、AutoHotkey がそれをスクリプトとして開こうとして、ユーザーの画面に「Script file not found」のダイアログを出す。/S は S:/ になる)。//ErrorStdOut のように / を重ねるか、MSYS2_ARG_CONV_EXCL='*' か MSYS_NO_PATHCONV=1 を付ける(このときは引数のパスを Windows 形式で渡す)。PowerShell の tool から呼んでもよい。詳細 ~/.claude/docs/bash.md の「MSYS パス変換」'''
+message = '''Git Bash は Windows のプログラムに渡す /Switch 形式の引数を、パスに変換する(例: AutoHotkey64.exe /ErrorStdOut は C:/.../git/<版>/ErrorStdOut になり、AutoHotkey がそれをスクリプトとして開こうとして、ユーザーの画面に「Script file not found」のダイアログを表示する。/S は S:/ になる)。//ErrorStdOut のように / を重ねるか、MSYS2_ARG_CONV_EXCL='*' か MSYS_NO_PATHCONV=1 を付ける(このときは引数のパスを Windows 形式で渡す)。PowerShell の tool から呼び出してもよい。詳細 ~/.claude/docs/bash.md の「MSYS パス変換」'''
 
-# A dev server started in the background from Git Bash loses its Windows
-# parent at npm's shim, so TaskStop leaves node and workerd holding the
-# port; from the PowerShell tool it stops cleanly.
+# Anything started in the background from Git Bash through npm's shim (or a
+# node_modules/.bin shim) loses its Windows parent there, so TaskStop leaves
+# the node children running: a dev server keeps its port, and a long
+# computation keeps the CPU busy and later overwrites its output with results
+# from the stopped run. From the PowerShell tool the tree stays linked and
+# stops cleanly. `node <script>` started by bash directly stays linked too.
 [[rule]]
-id = "devserver-launch-guard"
+id = "npm-background-guard"
 event = "PreToolUse"
 tools = '^Bash$'
 fields = ["tool_input.command"]
 equals = { "tool_input.run_in_background" = "true" }
-all = ['(^|[;&|(`[:space:]])(pnpm|npm|yarn|bun)([[:space:]]+(run|exec|-[^[:space:]]+([[:space:]]+[^-;&|[:space:]][^;&|[:space:]]*)?))*[[:space:]]+(dev|start|serve|preview|storybook)([[:space:];&|)]|$)|(^|[;&|(`[:space:]])(npx[[:space:]]+)?(vite([[:space:]]+(dev|serve|preview)([[:space:];&|)]|$)|[[:space:]]+-|[[:space:]]*([;&|)]|$))|(wrangler[[:space:]]+dev|next[[:space:]]+(dev|start)|storybook[[:space:]]+dev)([[:space:];&|)]|$))']
+all = ['(^|[;&|(`\x22\x27])[[:space:]]*((nohup|env|exec|time)[[:space:]]+)*([[:alpha:]_][[:alnum:]_]*=[^[:space:]]*[[:space:]]+)*(pnpm|npm|yarn|bun|npx|pnpx|vite|wrangler|next|storybook)([[:space:];&|)\x22\x27]|$)']
 action = "deny"
-message = '''常駐の dev server は Bash ではなく PowerShell の tool の run_in_background で起動する(例: Set-Location C:/path/app; pnpm dev --port 5190 --strictPort *> <log>)。Git Bash から起動すると npm の shim の所で親子のつながりが切れ、TaskStop の後も node・workerd が残って port を掴む。詳細 ~/.claude/docs/bash.md の「dev server は PowerShell の tool で起動する」'''
+message = '''npm・pnpm・yarn・bun・npx と、vite・wrangler など node_modules/.bin のコマンドをバックグラウンドで実行するときは、Bash ではなく PowerShell の tool の run_in_background で起動する(例: Set-Location C:/path/app; npm run build *> <log>)。Git Bash から起動すると npm の shim の箇所で親子関係が切れ、TaskStop の後も子プロセスの node が残る。dev server なら port を占有し続け(workerd も残る)、長い計算なら CPU を使い続けて、停止したはずの古い条件の結果でファイルを上書きする。Bash のまま実行するなら、node <script> のように node を直接起動すれば親子関係は切れない。詳細 ~/.claude/docs/bash.md の「npm・pnpm の背景の処理は PowerShell の tool で起動する」'''
+
+# A throwaway script run in the background is a sign of a long job built from
+# what happens to be at hand. Knowing the standard tool is not enough: only
+# looking for it on this machine hides the better option from the user. The
+# note has to land before the launch, so the call is stopped once per session.
+[[rule]]
+id = "long-job-method-first"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+equals = { "tool_input.run_in_background" = "true" }
+all = ['scratchpad', '(^|[;&|(`[:space:]])(python[0-9.]*|py|node|bun|deno|pwsh|powershell(\.exe)?|bash|sh)[[:space:]]']
+action = "deny-once"
+once_per = "session"
+message = '''自作スクリプトをバックグラウンドで起動する前に、本文に次を書いてから再実行する。(1) この種の処理の定番の手段(未導入のツールも含む) (2) ローカルでできる手段 (3) 違いと採用の理由 (4) 見積もり時間(全件数と 1 件の時間を少数で計測する。計測できなければ 5 分超として扱う) (5) 見積もりが 1 分を超えるなら、1 件の時間が道具との往復か中身の処理かを測り、往復が主ならループを相手側(ページの中・1 回のコマンドの中)に移してから起動する(docs/perf-compare.md)。見積もりが 1 分未満、この会話で同じ課題を調査済み、手段がプロジェクトの文書にある、のどれでもなければ、先に WebSearch で定番を 1 回調査する。定番が未導入なら導入の案も提示する。'''
+
+# A long wait is noticed while it runs, not after. Waiting on a background
+# task, the session gets no event until the task ends, so no hook can speak
+# then; watch-run beside it wakes the session after a few minutes
+# (2026-12-03: a long read ran into its 10-minute limit twice, waited out).
+[[rule]]
+id = "background-long-watch"
+event = "PostToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+equals = { "tool_input.run_in_background" = "true" }
+all = ['.']
+# Not for watch-run itself, nor for what runs until stopped (dev servers, previews).
+none = ['(^|[;&|(`[:space:]/])watch-run([[:space:]]|$)', '(^|[[:space:]])(pnpm|npm|yarn|bun)([[:space:]]+(run|exec))?[[:space:]]+(dev|start|serve|preview)([[:space:]]|$)', '(^|[[:space:]])vite([[:space:]]|$)', '--serve([[:space:]]|$)', 'http\.server|serve\.py', 'wrangler[[:space:]]+dev']
+action = "context-once"
+message = '''長時間かかりうる処理なら、出力の file(結果の「Output is being written to」)を監視する watch-run もバックグラウンドで起動する: `WATCH_RUN_POLL=5 WATCH_RUN_LONG_MINUTES=3 watch-run '<出力の file>' 30 '^\[exited with code'`。処理が 3 分を過ぎても実行中だと、終了コード 3 で通知される。通知されたら進捗を計測し(何件のうち何件完了したか・残りの見積もり)、待つか、停止して高速化してから再実行するかを決める。すぐ完了すると分かっている処理には使用しない。'''
+
+# A foreground command cannot be spoken to while it runs (the session is
+# inside the tool call), so a command the session itself expects to be long
+# goes to the background, where watch-run can wake it.
+[[rule]]
+id = "foreground-long-timeout"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.timeout"]
+equals = { "tool_input.run_in_background" = "" }
+# 180000 ms (3 minutes) or more.
+all = ['^(1[89][0-9]{4}|[2-9][0-9]{5}|[0-9]{7,})$']
+action = "deny-once"
+message = '''3 分以上の timeout を付けたフォアグラウンドのコマンドは、実行中に何もできない(途中で高速化する機会がない)。run_in_background で起動し、watch-run で監視する(起動後に手順が表示される)。フォアグラウンドでよい理由があれば、そのまま再実行する。'''
+
+# After the fact: a foreground command that took 3 minutes or more, from the
+# duration_ms Claude Code gives PostToolUse (2.1.119 and later).
+[[rule]]
+id = "foreground-took-long"
+event = "PostToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["duration_ms"]
+equals = { "tool_input.run_in_background" = "" }
+all = ['^(1[89][0-9]{4}|[2-9][0-9]{5}|[0-9]{7,})$']
+action = "context"
+message = '''このコマンドはフォアグラウンドで 3 分以上かかった。どの段階に時間がかかったかを計測し、短縮する案(定番の手段・並列・待ち方・キャッシュ・対象を絞る)を提示する。同じ処理を再実行するなら、run_in_background と watch-run で実行する。短縮できない理由があれば 1 行で書く。'''
 
 # ~/.claude*/settings.json is merged from the dotfiles template.
 [[rule]]
@@ -197,7 +448,19 @@ tools = '^(Read|Edit|Write)$'
 fields = ["tool_input.file_path"]
 all = ['[\\/](Users|home)[\\/][^\\/]+[\\/]\.claude(-[^\\/]+)?[\\/]settings\.json$']
 action = "context"
-message = '''~/.claude*/settings.json は dotfiles/claude/settings.json をテンプレートとするマージ先。nushell/pwsh 起動ごとの dotcli sync がテンプレートのキー(model・hooks 等)を上書きし、テンプレートにないキーは残す(消さない)。テンプレートにあるキーを変える・全端末に効かせる変更はテンプレート側も編集する。手元や /model だけの変更は次の sync で戻る。詳細 ~/.claude/docs/symlinks.md'''
+message = '''~/.claude*/settings.json は dotfiles/claude/settings.json をテンプレートとするマージ先。nushell/pwsh 起動ごとの dotcli sync がテンプレートのキー(model・hooks 等)を上書きし、テンプレートにないキーは残す(削除しない)。テンプレートにあるキーを変更する・全端末に適用する変更はテンプレート側も編集する。ローカルや /model だけの変更は次の sync で元に戻る。詳細 ~/.claude/docs/symlinks.md'''
+
+# The global CLAUDE.md is read in every session of every project, so each
+# line costs tokens everywhere, and it is changed only with care. The first edit per session
+# is stopped so the change is weighed and shown to the user first.
+[[rule]]
+id = "global-claude-md-guard"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.file_path"]
+all = ['([\\/](Users|home)[\\/][^\\/]+[\\/]\.claude(-[^\\/]+)?|[\\/]dotfiles[\\/]claude)[\\/]CLAUDE\.md$']
+action = "deny-once"
+message = '''グローバルの CLAUDE.md は全プロジェクト・全セッションで毎回読み込まれ、1行ごとにトークンが増える。修正する前に (1) ほかの記録先(docs・skill・プロジェクトの CLAUDE.md・hook)で足りないかを検討し、足りるならそちらに記載する (2) 足りないときだけ、差分をユーザーに提示して確認を取る。確認を取った変更なら、同じ編集を再実行すれば通る。'''
 
 # `X=1 cmd "$X"`: the assignment applies to cmd's environment, but the
 # shell expands $X before it, so cmd gets the old (often empty) value.
@@ -211,7 +474,7 @@ tools = '^Bash$'
 fields = ["tool_input.command"]
 all = ['''(^|[;&|(`"'[:space:]])[A-Z_][A-Z0-9_]*=[^;&|$"'()`[:space:]]*[[:space:]]+[^;&|#]*\$\{?[A-Z_][A-Z0-9_]*''']
 action = "context"
-message = '''X=1 cmd "$X" の形では、行頭の代入は cmd の環境変数にだけ効き、同じ行の $X は代入の前の値(多くは空)で展開される。実測: TEST_WORKERS=2 pnpm run test --maxWorkers="$TEST_WORKERS" で vitest に --maxWorkers= が空で渡り落ちた。先に export X=1 するか、別の行で設定する。名前の一致までは見ていないので、別の変数なら問題ない。'''
+message = '''X=1 cmd "$X" の形式では、行頭の代入は cmd の環境変数にだけ適用され、同じ行の $X は代入の前の値(多くの場合は空)で展開される。実測: TEST_WORKERS=2 pnpm run test --maxWorkers="$TEST_WORKERS" で vitest に --maxWorkers= が空で渡り、失敗した。先に export X=1 するか、別の行で設定する。名前の一致までは確認していないので、別の変数なら問題ない。'''
 
 # Git Bash's `timeout` stops only its direct child; on Windows the
 # grandchildren (vitest workers, workerd, browsers) keep running.
@@ -222,18 +485,19 @@ tools = '^Bash$'
 fields = ["tool_input.command"]
 all = ['(^|[;&|(`[:space:]])timeout[[:space:]]+(-[^[:space:]]+[[:space:]]+)*[0-9]']
 action = "context"
-message = '''Git Bash の timeout は時間切れで直接の子だけを止め、孫(vitest の worker・workerd・ブラウザ等)は動き続ける。長い処理は run_in_background で起動し、終わったら tasklist で残りを確かめ、自分が起動したものが残っていれば taskkill /PID <pid> /T /F で止める(詳細 ~/.claude/docs/bash.md の「dev server は PowerShell の tool で起動する」)。'''
+message = '''Git Bash の timeout はタイムアウト時に直接の子プロセスだけを停止し、孫プロセス(vitest の worker・workerd・ブラウザ等)は実行され続ける。長時間の処理は run_in_background で起動し、完了したら tasklist で残ったプロセスを確認し、自分が起動したものが残っていれば taskkill /PID <pid> /T /F で停止する(詳細 ~/.claude/docs/bash.md の「dev server は PowerShell の tool で起動する」)。'''
 
 # Git Bash's `sed -i` turns a CRLF file into LF on every line, changed or
-# not (docs/bash.md had it, and it was missed).
+# not (docs/bash.md had it, and it was missed). Stops once: as a note it
+# arrives with the result, after the file has already been converted.
 [[rule]]
 id = "sed-inplace-crlf-reminder"
 event = "PreToolUse"
 tools = '^Bash$'
 fields = ["tool_input.command"]
 all = ['(^|[[:space:];&|(])sed[[:space:]]+([^|;&]*[[:space:]])?(-[A-Za-z]*i|--in-place)']
-action = "context"
-message = '''Git Bash の sed -i は CRLF のファイルを全行 LF にする(置換していない行も)。CRLF のファイルは Edit ツールで直すか、python で bytes のまま置換する。sed -i を使ったら unix2dos -q <file> で戻し、file <file> の「with CRLF line terminators」で確かめる(docs/bash.md)。'''
+action = "deny-once"
+message = '''Git Bash の sed -i は CRLF のファイルを全行 LF にする(置換していない行も)。代わりに、同じ引数で sed-keep-eol を使用する(例: sed-keep-eol 's/a/b/' <file>...。-i は付けても省略してもよい)。ファイルごとに改行を維持し、改行の種類と変更された行数を出力する。CRLF と LF が混在するファイルは処理されないので、Edit ツールで修正する(docs/bash.md)。'''
 
 # Windows' node and python read /tmp as C:\tmp, while Git Bash's /tmp is
 # %TEMP%: a file written to /tmp by bash is not found by node -e
@@ -245,7 +509,7 @@ tools = '^Bash$'
 fields = ["tool_input.command"]
 all = ['''(^|[;&|(`"'[:space:]])(node|python[0-9.]*|py)(\.exe)?([[:space:]]|$)''', '''(^|[[:space:]"'=(])/tmp/''']
 action = "context"
-message = '''Windows の node・python は /tmp を C:\tmp と読む(Git Bash の /tmp は %TEMP%、C:\Users\<user>\AppData\Local\Temp)。bash で /tmp に書いたファイルは node・python から見えない。受け渡しのパスは scratchpad などの C:/... の形で書く(docs/bash.md)。'''
+message = '''Windows の node・python は /tmp を C:\tmp と解釈する(Git Bash の /tmp は %TEMP%、C:\Users\<user>\AppData\Local\Temp)。bash で /tmp に書き込んだファイルは node・python から参照できない。受け渡しのパスは scratchpad などの C:/... の形式で書く(docs/bash.md)。'''
 
 # An API that asks for a contact in the User-Agent invites putting the
 # user's e-mail address in it; it was sent that way once. Only when the
@@ -257,7 +521,7 @@ tools = '^Bash$'
 fields = ["tool_input.command"]
 all = ['(^|[;&|(`[:space:]])(curl|wget)([[:space:]]|$)', '''(-A|-H|-U|--user-agent|--header)[[:space:]=]*(['"][^'"]*|[^[:space:]'"]*)[[:alnum:]._%+-]+@[[:alnum:]-]+\.[[:alpha:]]''']
 action = "context"
-message = '''外部のサービスへ送る header(User-Agent 等)にメールアドレスが入っている。ユーザーのアドレスなら、ユーザーが頼んだときだけ入れる。連絡先を求める API には、ツールの repo の URL などを使う。'''
+message = '''外部のサービスへ送信する header(User-Agent 等)にメールアドレスが含まれている。ユーザーのアドレスなら、ユーザーが依頼したときだけ含める。連絡先を求める API には、ツールの repo の URL などを使う。'''
 
 # statusLine.refreshInterval was dropped in 2026-06 (dotfiles bfc2621): run
 # every second in each of 9 sessions, up to 90 claude-statusline processes
@@ -270,7 +534,7 @@ tools = '^(Edit|Write)$'
 fields = ["tool_input.new_string", "tool_input.content"]
 all = ['refreshInterval']
 action = "context"
-message = '''statusLine の refreshInterval は 2026-06 に外した(dotfiles bfc2621)。1 秒ごとだと 9 セッションで最大 90 個の claude-statusline が同時に動き、終わらずに残るものが積み上がった(~/.claude/docs/hooks.md の「罠」)。待たずに出したい表示は、plugin の $.ui.status など、プロセスを起動しない方法を先に検討する。'''
+message = '''statusLine の refreshInterval は 2026-06 に削除した(dotfiles bfc2621)。1 秒ごとだと 9 セッションで最大 90 個の claude-statusline が同時に実行され、終了せずに残るものが蓄積した(~/.claude/docs/hooks.md の「罠」)。待たずに表示したい情報は、plugin の $.ui.status など、プロセスを起動しない方法を先に検討する。'''
 
 # Running the claude CLI with CLAUDE_CONFIG_DIR set to ~/.claude itself (the
 # folder the accounts ~/.claude-* share entries from) created ~/.claude/.claude.json,
@@ -284,7 +548,7 @@ tools = '^(Bash|PowerShell)$'
 fields = ["tool_input.command"]
 all = ['''CLAUDE_CONFIG_DIR['"]?[[:space:]]*=[[:space:]]*['"]?[^'";[:space:]]*[/\\]\.claude[/\\]?(['";[:space:]]|$)''']
 action = "deny"
-message = '''CLAUDE_CONFIG_DIR を実体の ~/.claude に向けて claude CLI を動かすと、どのアカウントも読まない ~/.claude/.claude.json が作られる(~/.claude-* と共有するのは setup.ps1 の許可リストにある名前だけ。~/.claude/docs/symlinks.md の「マルチアカウント」)。user settings を書く CLI(plugin install・marketplace add 等)は普段のアカウント(~/.claude-N)で動かし、後で ls -la ~/.claude-*/settings.json でリンクが残っているかを確かめる。'''
+message = '''CLAUDE_CONFIG_DIR を実体の ~/.claude に指定して claude CLI を実行すると、どのアカウントも読み込まない ~/.claude/.claude.json が作成される(~/.claude-* と共有するのは setup.ps1 の許可リストにある名前だけ。~/.claude/docs/symlinks.md の「マルチアカウント」)。user settings を書き込む CLI(plugin install・marketplace add 等)は通常のアカウント(~/.claude-N)で実行し、後で ls -la ~/.claude-*/settings.json でリンクが残っているかを確認する。'''
 
 # With a file name containing '\' (any Windows path), coreutils' *sum print
 # a leading '\' before the hash. A script comparing the hash as a string then
@@ -296,7 +560,7 @@ tools = '^Bash$'
 fields = ["tool_input.command"]
 all = ['''(^|[;&|(`$[:space:]])(sha256sum|sha1sum|md5sum|sha512sum)[[:space:]]+[^<|[:space:]-]''']
 action = "context"
-message = '''sha256sum などは、ファイル名に \ を含む(Windows のパス)と出力の先頭に \ を付ける。ハッシュを文字列で比べると、中身が合っていても食い違う。比べるなら sha256sum < "$f" | cut -d' ' -f1 のように標準入力で渡す。表示するだけなら気にしなくてよい。'''
+message = '''sha256sum などは、ファイル名に \ を含む(Windows のパス)と出力の先頭に \ を付ける。ハッシュを文字列で比較すると、内容が同じでも一致しない。比較するなら sha256sum < "$f" | cut -d' ' -f1 のように標準入力で渡す。表示するだけなら気にしなくてよい。'''
 
 # Staging only one's own lines by hand (hash-object + update-index from a
 # script) skips the stage-own-edit-reminder, which watches Edit and Write,
@@ -309,7 +573,7 @@ tools = '^(Bash|Write)$'
 fields = ["tool_input.command", "tool_input.content"]
 all = ['''update-index[[:space:]]+--cacheinfo|hash-object[[:space:]]+(-[^[:space:]]+[[:space:]]+)*-w|"update-index",[[:space:]]*"--cacheinfo"|"hash-object",[[:space:]]*"-w"''']
 action = "context"
-message = '''他の session の未コミットの変更がある file で自分の行だけを stage するなら、git stage-own-edit begin <file> → Edit ツールで編集 → git stage-own-edit stage <file> を使う(~/.claude/docs/git.md の「他人の未コミットの変更がある file で、自分の編集だけを stage する」)。hash-object・update-index を組む script で file を書き換えると、途中で止まったときに他の session の変更ごと消えうる。'''
+message = '''他の session の未コミットの変更がある file で自分の行だけを stage するなら、git stage-own-edit begin <file> → Edit ツールで編集 → git stage-own-edit stage <file> を使う(~/.claude/docs/git.md の「他人の未コミットの変更がある file で、自分の編集だけを stage する」)。hash-object・update-index を組み合わせる script で file を書き換えると、途中で中断したときに他の session の変更ごと失われうる。'''
 
 # open(p, "w") empties the file before the value passed to write() is built,
 # so an exception there leaves it empty.
@@ -320,7 +584,7 @@ tools = '^(Bash|Write)$'
 fields = ["tool_input.command", "tool_input.content"]
 all = ['''open\([^)]*["']w[bt+]?["'][^)]*\)\.write\(''']
 action = "context"
-message = '''open(p, "w"/"wb") は開いた時点で file を空にする。open(...).write(f(x)) の f(x) が例外で止まると、中身が消えたまま残る。中身を先に作り終え、一時 file に書いてから os.replace で置き換える。既存の file の一部を直すだけなら Edit ツールを使う。'''
+message = '''open(p, "w"/"wb") は開いた時点で file を空にする。open(...).write(f(x)) の f(x) が例外で中断すると、内容が失われたまま残る。内容を先に生成し終え、一時 file に書き込んでから os.replace で置き換える。置き換える先は os.path.realpath(p) にする(p が symlink だと、リンクが普通の file に置き換わり、リンク先は更新されない。~/.claude の直下は多くが symlink)。既存の file の一部を修正するだけなら Edit ツールを使う。'''
 
 # Git Bash's find started at / or a drive root walks the whole drive for
 # tens of minutes, and keeps a core busy after the Bash tool gives up on it
@@ -332,7 +596,25 @@ tools = '^Bash$'
 fields = ["tool_input.command"]
 all = ['''(^|[;&|(`[:space:]])find([[:space:]]+-[HLP])*[[:space:]]+["']?(/|/[[:alpha:]]/?|/mnt/[[:alpha:]]/?|[[:alpha:]]:[/\\]?)["']?([[:space:];&|)]|$)''']
 action = "deny"
-message = '''Git Bash の find を / やドライブのルート(/c・C:/・/mnt/c)から始めると、ドライブ全体をたどって何十分も終わらない。Bash ツールが時間切れで諦めた後も裏で残り、1 コアを使い続ける(親のない find は bin/reap-orphans.ps1 が後で止める)。名前で探すなら fd を使う(例: fd -HI -g 'base.json' ~、ディレクトリは -t d)。find を使うなら、心当たりのある場所から始める。'''
+message = '''Git Bash の find で / やドライブのルート(/c・C:/・/mnt/c)を起点にすると、ドライブ全体をたどって何十分も終了しない。Bash ツールがタイムアウトで打ち切った後もバックグラウンドで残り、1 コアを使い続ける(親プロセスのない find は bin/reap-orphans.ps1 が後で停止する)。名前で検索するなら fd を使う(例: fd -HI -g 'base.json' ~、ディレクトリは -t d)。find を使うなら、心当たりのある場所を起点にする。'''
+
+# Most entries under ~/.claude-N/ (projects, skills, docs, hooks, sessions...)
+# are symlinks to the same names under ~/.claude/. find does not descend into
+# a starting point that is a symlink and exits with no output and no error,
+# which reads as "nothing there" (2026-10-13: a search for conversation files
+# under ~/.claude-1/projects found none while they existed).
+[[rule]]
+id = "find-claude-symlink-reminder"
+event = "PreToolUse"
+tools = '^Bash$'
+fields = ["tool_input.command"]
+all = [
+  '''(^|[;&|(`[:space:]])find[[:space:]]''',
+  '''\.claude-[0-9*?\[\]-]+/[[:alnum:]_.-]+["']?([[:space:];&|)]|$)''',
+]
+none = ['''(^|[[:space:]])-[HL]([[:space:]]|$)''']
+action = "context"
+message = '''~/.claude-N/ の下の projects・skills・docs・hooks・sessions 等の多くは、~/.claude/ の同名のフォルダへの symlink。find は起点が symlink だとその中を探索せず、何も出力せずに終了する(エラーも出力されない。0 件を「無い」と判断しない)。~/.claude/<名前> を起点にするか、起点の末尾に / を付ける(find ~/.claude-1/projects/ ...)。どれが symlink かは ls -la ~/.claude-1 で確認する。'''
 
 # Text typed into web forms or sent as messages goes out as written: the
 # spacing and bracket rules in docs/external-japanese.md were known and
@@ -344,7 +626,97 @@ tools = '^(mcp__claude-in-chrome__(form_input|computer|javascript_tool)|mcp__[a-
 fields = ["tool_input.value", "tool_input.text"]
 all = ['[\p{Hiragana}\p{Katakana}\p{Han}] [A-Za-z0-9]|[A-Za-z0-9] [\p{Hiragana}\p{Katakana}\p{Han}]']
 action = "context"
-message = '''外に出る文(フォームへの入力・送るメッセージ)は、日本語と英数字の間にスペースを入れない(AI時代、2人、5つ)。docs/external-japanese.md'''
+message = '''外に出る文(フォームへの入力・送信するメッセージ)は、日本語と英数字の間にスペースを入れない(AI時代、2人、5つ)。docs/external-japanese.md'''
+
+# Words on a screen go out as written too: "Twitch で生配信" went into a
+# page's JSX through the Write tool and nothing said so (2026-11-24), as
+# the rule above watches forms and messages only. This one looks at text
+# between tags and inside double quotes, not at comments outside quotes.
+# Markdown files and files in a temporary folder are left out with `also`
+# (needs yhooky 0.20.0): notes, records and scratch scripts are no screen,
+# and the note was added to nearly every edit of them.
+[[rule]]
+id = "ui-text-ja-ascii-space-reminder"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.new_string", "tool_input.content"]
+also = [{ fields = ["tool_input.file_path"], transform = ["slashes"], none = ['(?i)/(scratchpad|temp|tmp)/', '(?i)[.]md$'] }]
+all = [
+  '(>[^<{]*|"[^"]*)([\p{Hiragana}\p{Katakana}\p{Han}] [A-Za-z0-9]|[A-Za-z0-9] [\p{Hiragana}\p{Katakana}\p{Han}])',
+]
+action = "context"
+message = '''画面の文言は、日本語と英数字の間にスペースを入れない(Twitchで配信、AI時代、2人)。'''
+
+# `yhooky text-lint <file>` reads a draft as text to be sent, wherever the
+# file is: Discord drafts and pull request bodies are Markdown files in a
+# temporary folder, which the rules above leave out, and a measurement
+# (2026-12-08) found the spacing in about one of every two drafts once the
+# rule was not in the document read before writing. The checks a pattern
+# can make on outgoing text are kept here, so docs/external-japanese.md
+# need not carry them.
+[[rule]]
+id = "text-lint-ja-ascii-space"
+event = "TextLint"
+fields = ["tool_input.content"]
+all = ['[\p{Hiragana}\p{Katakana}\p{Han}] [A-Za-z0-9]|[A-Za-z0-9] [\p{Hiragana}\p{Katakana}\p{Han}]']
+action = "context"
+message = '''日本語と英数字の間にスペースを入れない(AI時代、2人、Twitchで配信)。'''
+
+[[rule]]
+id = "text-lint-kagi-overuse"
+event = "TextLint"
+fields = ["tool_input.content"]
+all = ['「[^」]*」.*「[^」]*」.*「']
+action = "context"
+message = '''1 行にカギかっこが 3 組以上ある。カギかっこは画面の表記と発言の引用だけに使い、強調や用語の囲みには使わない(docs/external-japanese.md の 10)。'''
+
+[[rule]]
+id = "text-lint-percentage-point"
+event = "TextLint"
+fields = ["tool_input.content"]
+all = ['[0-9０-９}]ポイント']
+action = "context"
+message = '''割合の差を「ポイント」で書かない。両方の値を併記する(54.4%で、偏りなしの99.2%から大きく下がる)(docs/external-japanese.md の 54)。'''
+
+# "を" followed by わかる is not the usual pairing (わかる takes が). A draft
+# that borrowed the verb from the source text reached the reader past two
+# checkers and the writer (2026-12-10). Over the repos' Markdown the pattern
+# matched 10 places; 2 were "XをYと言う" where を belongs to the later verb,
+# which the message lets the writer keep.
+[[rule]]
+id = "text-lint-wo-wakaru"
+event = "TextLint"
+fields = ["tool_input.content"]
+all = ['を(わか|分か)(ら[なずれ]|りま|る|れば|っ)']
+action = "context"
+message = '''「〜をわかる」は普通の組み合わせでない。「わかる」は「〜がわかる」で使う。外に出す文では「〜が分かる」「〜を理解する」にする。「を」が後ろの別の動詞に係る形(分からないことを分からないと言う)なら、そのままでよい。'''
+
+# Words a screen used in a sense their letters do not carry, found by the
+# owner (2026-11-28): "並ぶ" for "the same number of wins" (read as standing
+# in a row) and "直接対決" for the matches among three or more teams (read
+# as two teams). Same places as the rule above. Whether the use is the
+# literal one is for the writer: the rule only says so.
+[[rule]]
+id = "ui-text-literal-reading-reminder"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.new_string", "tool_input.content"]
+all = ['(>[^<{]*|"[^"]*)(並[ぶんば]|直接対決)']
+action = "context"
+message = '''画面の文言に「並ぶ」「直接対決」が含まれている。値・成績が同じことを「並ぶ」、3者以上の試合を「直接対決」と書くと、字義(横に並ぶ・2者の対戦)で解釈される。字義どおりの使い方ならそのままでよい。docs/external-japanese.md の 42'''
+
+# Ways of a page to compare picked by the address alone made the owner
+# rewrite the address for each (2026-11-28), after the rule to switch in
+# place had been written once already (2026-11-26). Said when code reads a
+# value from the address; whether it is a compared way is for the writer.
+[[rule]]
+id = "compare-switch-in-place-reminder"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.new_string", "tool_input.content"]
+all = ['URLSearchParams\(\s*(window\.)?location\.search\s*\)\s*\.get\(|searchParams\.get\(']
+action = "context"
+message = '''URL の値を読み取る処理がある。比較する案を選ぶためなら、ページ上にその場で切り替えるボタン(開発サーバーだけ)も配置し、ユーザーに URL を書き換えさせる案内をしない。比較する案でなければ気にしなくてよい。docs/ui-design.md の「その場で入れ替える」'''
 
 [[rule]]
 id = "ja-kagi-overuse-reminder"
@@ -379,7 +751,7 @@ tools = '^mcp__claude-in-chrome__navigate$'
 fields = ["tool_input.url"]
 all = ['^https?://']
 action = "context"
-message = '''拡張が開いたタブは裏 (hidden) のままのことが多い。裏のタブでは描画・タイマー・送信が止まり、screenshot も timeout する。止まったら試行錯誤せず、ユーザーにタブを 1 度クリックしてもらう。撮影だけならヘッドレスの Chromium (Playwright など) で撮る。docs/claude-in-chrome-hidden-tab.md'''
+message = '''拡張機能が開いたタブはバックグラウンド (hidden) のままのことが多い。バックグラウンドのタブでは描画・タイマー・送信が停止し、screenshot も timeout する。停止したら試行錯誤せず、ユーザーにタブを 1 度クリックしてもらう。撮影だけならヘッドレスの Chromium (Playwright など) で撮る。docs/claude-in-chrome-hidden-tab.md'''
 
 # Slide text written by a generator script is outward Japanese too, but the two rules above only
 # watch form/message tools; the rules were skipped for a whole pptx deck.
@@ -390,7 +762,19 @@ tools = '^(Write|Edit|Bash)$'
 fields = ["tool_input.content", "tool_input.new_string", "tool_input.command"]
 all = ['pptxgenjs|addText\(|addNotes\(', '[\p{Hiragana}\p{Katakana}]']
 action = "context"
-message = '''生成するスライドの文は外に出る日本語。書いたら docs/external-japanese.md の規則を全部照らし、照らした結果を返事の冒頭に書く。'''
+message = '''生成するスライドの文は外に出る日本語。書いたら docs/external-japanese.md の規則で全部点検し、点検の結果を返答の冒頭に書く。一部の規則だけなら「一部のみ」と書く。前回の点検の後に追加・修正した文が溜まったら、区切りで点検(publish-review)にかけることを提案する。'''
+
+# A difference of two percentages was written as "N ポイント" in slides and notes; the owner wants both
+# values side by side, or a bound in % where a short statement is needed. Matches a number (or a template
+# placeholder `${...}`) directly before ポイント, so 3つのポイント and ポイントカード pass.
+[[rule]]
+id = "percentage-point-wording-guard"
+event = "PreToolUse"
+tools = '^(Write|Edit|Bash)$'
+fields = ["tool_input.content", "tool_input.new_string", "tool_input.command"]
+all = ['[0-9０-９}]ポイント']
+action = "deny-once"
+message = '''数値の差に「ポイント」を使わない(例: 44.8ポイント低い)。両方の値を併記する(54.4%で、偏りなしの99.2%から大きく下がる)か、断定が必要な箇所だけ % で書く(差は1%未満)。意図どおりなら同じ操作を再実行すれば通る(docs/external-japanese.md 規則 54)。'''
 
 # cargo fmt formats the whole workspace: in a repo that was never formatted
 # it rewrites dozens of untouched files (happened in dotfiles' cli).
@@ -402,7 +786,7 @@ fields = ["tool_input.command"]
 all = ['(^|[[:space:];&|(])cargo[[:space:]]+fmt([[:space:]]|$)']
 none = ['--check']
 action = "context"
-message = '''cargo fmt は workspace 全体(-p ならその crate 全体)を整形する。整形されていない repo では触っていないファイルまで書き換わる。先に cargo fmt --check で差の出るファイルを見るか、触ったファイルだけ rustfmt --edition <crate の edition> <file> で整える。rustfmt はそのファイルを LF にするので、作業ツリーが CRLF なら unix2dos -q <file> で戻す。'''
+message = '''cargo fmt は workspace 全体(-p ならその crate 全体)を整形する。整形されていない repo では変更していないファイルまで書き換わる。先に cargo fmt --check で差分の出るファイルを確認するか、変更したファイルだけ rustfmt --edition <crate の edition> <file> で整形する。rustfmt はそのファイルを LF にするので、作業ツリーが CRLF なら unix2dos -q <file> で戻す。'''
 
 # `git checkout <file>` / `git restore` put the whole file back to HEAD, so
 # undoing a temporary probe this way also drops the real uncommitted edits in
@@ -417,7 +801,7 @@ tools = '^Bash$'
 fields = ["tool_input.command"]
 all = ['(^|[^[:alnum:]_-])git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+(checkout([[:space:]]+[^[:space:]|;&]+)*[[:space:]]+(--|[^-[:space:]|;&]*[./][^[:space:]|;&]*)|restore)([[:space:]]|$)']
 action = "context"
-message = '''git checkout <file> / git restore はファイル全体を HEAD (か index) の形に戻す。同じファイルに残したい未 commit の変更があると、それも消える。一時の試しを取り消すだけなら、試す前に控えた複製から戻す (cp)。戻す前に git diff <file> で消える中身を確かめる (docs/git.md「HEAD にない途中の形へは git checkout で戻せない」)。'''
+message = '''git checkout <file> / git restore はファイル全体を HEAD (か index) の状態に戻す。同じファイルに残したい未 commit の変更があると、それも失われる。一時的な試行を取り消すだけなら、試行の前に保存したコピーから戻す (cp)。戻す前に git diff <file> で失われる内容を確認する (docs/git.md「HEAD にない途中の形へは git checkout で戻せない」)。'''
 
 # "File in use, could not update" was answered by guessing processes by
 # name and stopping them, which did not help (2026-10-14: the Riot Client
@@ -429,7 +813,7 @@ tools = '^(Bash|PowerShell)$'
 fields = ["tool_input.command"]
 all = ['(^|[^[:alnum:]_-])([Ss]top-[Pp]rocess|taskkill|kill|pkill|killall)([[:space:]]|$)']
 action = "context"
-message = '''「ファイルが使用中」で更新・削除・書き込みが失敗した対処としてプロセスを止めるなら、名前で推測せず、先にファイルを掴んでいるプロセスを特定する: アプリ自身のログを "locked by" / "error 32" / "sharing violation" で grep する (例: Riot Client のログに「File is locked by process Raycast.exe with PID ...」)、または handle64 <パス> (管理者でないと見えない handle がある。広い対象では止まることがあるので時間を区切る)。詳細 ~/.claude/docs/windows-desktop.md の「ファイル使用中で更新・削除が失敗する」'''
+message = '''「ファイルが使用中」で更新・削除・書き込みが失敗した対処としてプロセスを停止するなら、名前で推測せず、先にファイルをロックしているプロセスを特定する: アプリ自身のログを "locked by" / "error 32" / "sharing violation" で grep する (例: Riot Client のログに「File is locked by process Raycast.exe with PID ...」)、または handle64 <パス> (管理者でないと表示されない handle がある。広い対象では終了しないことがあるのでタイムアウトを設定する)。詳細 ~/.claude/docs/windows-desktop.md の「ファイル使用中で更新・削除が失敗する」'''
 
 # `check; git commit` commits even when the check failed (a lint that
 # failed was committed this way and had to be amended).
@@ -440,7 +824,58 @@ tools = '^Bash$'
 fields = ["tool_input.command"]
 all = ['''(lint|test|typecheck|tsc|vitest|format:check|prettier[[:space:]]+--check).*;.*(^|[^[:alnum:]_-])git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+commit([[:space:]]|$)''']
 action = "context"
-message = '''; は前のコマンドが失敗しても次を流す。確かめ(lint・test・typecheck など)のあとに ; で git commit をつなぐと、確かめが落ちても commit が走る。確かめが通ったときだけ commit するなら && でつなぐ。'''
+message = '''; は前のコマンドが失敗しても次を実行する。チェック(lint・test・typecheck など)のあとに ; で git commit を連結すると、チェックが失敗しても commit が実行される。チェックが通ったときだけ commit するなら && で連結する。'''
+
+# A local npm publish asks for an OTP every time, and an npm login lasts two
+# hours. Publishing from CI without either (trusted publishing) was already in
+# docs/nodejs.md and still missed before a local publish (2026-10-16).
+[[rule]]
+id = "npm-publish-local-guard"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['''(^|[^[:alnum:]_-])npm[[:space:]]+publish([[:space:]]|$)''']
+none = ['''--dry-run''', '''(^|[^[:alnum:]_-])(git[[:space:]]+commit|grep|rg)[[:space:]]''']
+action = "deny-once"
+message = '''ローカルの npm publish は、毎回 2FA の OTP を要求する。npm login のログインも 2 時間で失効する。repo に npm へ公開する workflow(trusted publishing)があれば、ローカルでは公開せず、バージョンの tag を push して CI に任せる。無ければ、先に trusted publishing の導入を提案する(docs/nodejs.md の trusted publishing の節)。'''
+
+# A pull request cannot be made private once opened, and on a public
+# repository anyone can read it (2026-10-16: a second PR was opened without
+# being asked for).
+[[rule]]
+id = "pr-create-guard"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['''(^|[^[:alnum:]_-])gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)''']
+none = ['''(^|[^[:alnum:]_-])(git[[:space:]]+commit|grep|rg)[[:space:]]''']
+action = "deny-once"
+message = '''PR は作成した後に非公開にできない。public な repo では誰でも閲覧できる。ユーザーが PR を求めたときだけ作成する(差分を提示するだけなら、ローカルの diff や artifact で提示する)。branch の push も公開になる。説明文は repo の言語(README と既存の commit)に合わせる。投稿の前に skill pr-preview で github.com と同じ形式のプレビューを作成し、ユーザーに提示する。'''
+
+# oxlint on Windows and on Linux judge some paths differently: an import of
+# "/served/a.js" is an absolute path on Linux only, so import/no-absolute-path
+# passed on Windows and failed the Linux CI after a push (2026-10-19).
+[[rule]]
+id = "linux-ci-lint-reminder"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['''(^|[^[:alnum:]_-])git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+push([[:space:]]|$)''']
+none = ['''(^|[^[:alnum:]_-])(git[[:space:]]+commit|grep|rg)[[:space:]]''']
+action = "context"
+message = '''CI が Linux で実行される repo では、Windows で通った lint が CI で失敗しうる(実測: `/` で始まる import を、Linux の oxlint だけが絶対 path として指摘した)。push の前に WSL でも oxlint を実行する。repo の中で npx を使うと repo の Windows 版を参照して失敗するので、repo の外から設定を指定する: wsl -e bash -lc 'cd ~ && npx -y oxlint@<repo の版> -c /mnt/c/<repo>/.oxlintrc.json --deny-warnings /mnt/c/<repo>'(数十秒)。ESLint は /mnt/c 経由だと数分かかるので、path・改行に関わる設定を変更したときに実行する。'''
+
+# Version history in code comments ("since v1.1.0", "v3.0.0: moved to ...")
+# belongs to git and the release notes; comments in a public package had
+# piled up such lines (2026-10-16).
+[[rule]]
+id = "comment-version-history-reminder"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.new_string", "tool_input.content"]
+all = ['''(//|/\*|^[[:space:]]*\*|^[[:space:]]*#).*(\bv[0-9]+\.[0-9]+(\.[0-9]+)?([[:space:]]*[:：]|.*(以降|から|より))|(since|as of|added in|introduced in)[[:space:]]+v[0-9]+\.[0-9]+)''']
+action = "context"
+message = '''コメントにバージョン番号と経緯(「v1.1.0 以降」「v3.0.0: …に変えた」)を書こうとしている。経緯は git の履歴と Release に任せ、コメントにはコードから読み取れない理由だけを書く(docs/code-comments.md)。'''
 
 # `cmd | tail; echo $?` reads tail's status, not cmd's (a failed run looked
 # successful this way). In the Bash tool, set -o pipefail and PIPESTATUS work
@@ -453,4 +888,728 @@ fields = ["tool_input.command"]
 all = ['''\|[[:space:]]*(tail|head|grep|tee|cut|sed|sort|wc)([[:space:]][^;&|]*)?;[^;]*\$\?''']
 none = ['pipefail', 'PIPESTATUS']
 action = "context"
-message = '''パイプのあとの $? は、最後のコマンド(tail・grep など)の終了コードで、前のコマンドの失敗は見えない(実測: false | tail -n1; echo $? は 0)。本体のを見るなら ${PIPESTATUS[0]} を読むか、先に set -o pipefail を書く(Bash ツールでも効く。set -e は効かない)。または結果を file に書いてから終了コードを見る。'''
+message = '''パイプのあとの $? は、最後のコマンド(tail・grep など)の終了コードで、前のコマンドの失敗は取得できない(実測: false | tail -n1; echo $? は 0)。本体の終了コードを確認するなら ${PIPESTATUS[0]} を参照するか、先に set -o pipefail を書く(Bash ツールでも効く。set -e は効かない)。または結果を file に書き込んでから終了コードを確認する。'''
+
+# The kind of a document was judged from its first few hundred characters
+# (`head -c 300 file`): its self-description read as "not a requirements
+# specification", but the body held 73 "shall"-style rules (2026-12-07). The
+# CLAUDE.md rule against concluding from a head was there; nothing marked the
+# moment of reading only the head. head-truncation-reminder covers `| head`
+# whose output was cut, not head run on a file.
+[[rule]]
+id = "head-of-file-reminder"
+event = "PostToolUse"
+tools = '^Bash$'
+fields = ["tool_input.command"]
+all = ['''(^|[;&(`[:space:]])head[[:space:]]+(-c[[:space:]]*[0-9]+|-n[[:space:]]*[0-9]+|-[0-9]+)[[:space:]]+[^-;&|<>[:space:]]''']
+action = "context"
+message = '''ファイルの冒頭だけを読んだ。文書の種類や、全体に何が書いてある・書いていないかを結論するなら、見出しの一覧か grep で全体を確認する(冒頭の概要と本文の内容が異なることがある。CLAUDE.md の部分読みの規則)。'''
+
+# `git stash && build && git stash pop` to build an "old" version for a
+# before/after comparison: a failed step skips the pop and leaves all
+# uncommitted work in the stash (untracked files are not stashed, so the build
+# of the mixed tree fails easily).
+[[rule]]
+id = "stash-chain-pop-reminder"
+event = "PreToolUse"
+tools = '^Bash$'
+fields = ["tool_input.command"]
+all = ['''(^|[^[:alnum:]_-])git[[:space:]]+stash([[:space:]]+(push|save|-[[:alnum:]-]+))*[[:space:]]*&&''', '''stash[[:space:]]+pop''']
+action = "context"
+message = '''git stash のあと && で連結したコマンドが失敗すると stash pop まで到達せず、未 commit の作業が stash に残る(git stash list で確認し、残っていれば pop する)。未追跡のファイルは退避されないため、退避中の build は新旧の混在したソースで失敗しやすい。前後比較の基準は、ソースを scratchpad に複製してビルドするか git worktree add <dir> HEAD で作成する(docs/git.md)。'''
+
+# PowerShell turns $null into "" when it is passed for a string parameter of
+# a P/Invoke'd function: FindWindowEx(HWND_MESSAGE, 0, cls, $null) looked for
+# a window titled "" and found none (2026-10-16), so an app could not be
+# closed the normal way. [NullString]::Value passes NULL.
+[[rule]]
+id = "pinvoke-null-string-reminder"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell|Write)$'
+fields = ["tool_input.command", "tool_input.content"]
+all = ['DllImport', '\$null']
+none = ['NullString']
+action = "context"
+message = '''PowerShell は、P/Invoke (DllImport) の関数の string の引数に渡した $null を "" (空文字列) に変換する。NULL のつもりで $null を渡すと、FindWindowEx の題名などが「空の題名」として照合され、見つからない。NULL を渡すなら [NullString]::Value を使う(docs/powershell.md)。'''
+
+# Pane ids are handed out again after wezterm restarts, so an id saved earlier
+# can name another pane: a script that closed a side pane with "q" typed it into
+# another session's prompt instead. A title alone is not enough either: "q" went
+# to the user's copy of a program because its title had the same form as the
+# test copy's.
+[[rule]]
+id = "wezterm-send-text-reminder"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['wezterm(\.exe)?\s+cli\s+.*send-text']
+action = "context"
+message = '''wezterm cli send-text の宛先の pane の番号は、WezTerm を再起動すると再割り当てされる。以前に控えた番号は、別の pane (別の会話の入力欄など) を指すことがある。送信する前に、wezterm cli list のタイトルか wezterm cli get-text の画面で、送信先が目的の pane かを確認する。同じプログラムが複数実行されているとタイトルは同じ形式になるので、自分が起動したものかは、起動時に控えた pane の番号・pid か、そのプログラムの記録で確認する。タイトルの形式だけで判断しない(docs/wezterm.md)。'''
+
+# A new window takes the user's focus away from what they are doing; measuring
+# in a new window each time took it close to ten times in a row.
+[[rule]]
+id = "wezterm-new-window-reminder"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['wezterm(\.exe)?\s+(cli\s+.*spawn\s+.*--new-window|(--\S+\s+\S+\s+)*start\b)']
+action = "context"
+message = '''新しいウィンドウはユーザーのフォーカスを奪う。開くのは 1 回だけにして、以降はその pane に wezterm cli send-text で入力し、get-text で読み取る(どちらもフォーカスを移動しない)。何度も開く必要があるなら、先にユーザーに伝える。'''
+
+# Claude in Chrome: the steps for hidden tabs and several tabs at once are in
+# docs/claude-in-chrome-hidden-tab.md, but were missed when writing a fork's
+# instructions; a Ctrl+V sent while the target tab was hidden went into another
+# tab (a dev server's editor) and was saved over a file. Noted when the tab
+# group is first looked at or a tab is made, before anything is pasted.
+[[rule]]
+id = "chrome-tabs-reminder"
+event = "PreToolUse"
+tools = '^mcp__claude-in-chrome__(tabs_context_mcp|tabs_create_mcp)$'
+fields = ["tool_name"]
+all = ['claude-in-chrome']
+action = "context"
+message = '''ブラウザで入力・貼り付け・送信をする前に ~/.claude/docs/claude-in-chrome-hidden-tab.md を読む(複数タブで操作するなら「複数タブで並列実行」節。agent に任せるなら、その手順を prompt に書く)。貼り付けの前に、送信先のタブが document.hidden === false で、入力欄を実際にクリックしてフォーカスを移したことを確認する。hidden のまま Ctrl+V を送信すると、前面にある別のタブ(dev server の編集画面など)に入力され、保存されることがある。編集できる画面のタブは、実行の前に閉じてもらう。'''
+
+# Routine work done through Claude in Chrome costs the AI's tokens on every run.
+# The yUserscripty base (C:\Main\Project\yUserscripty) runs such work as parts
+# in the browser, ordered by a program, with no AI; sessions did not know of it.
+# Noted once per session when a script is run on a page.
+[[rule]]
+id = "yuserscripty-parts-reminder"
+event = "PreToolUse"
+tools = '^mcp__claude-in-chrome__(javascript_tool|browser_batch)$'
+fields = ["tool_name"]
+all = ['claude-in-chrome']
+action = "context-once"
+once_per = "session"
+message = '''同じ操作を繰り返すブラウザの作業(ログイン中のページの読み取り・入力欄への入力・送信の検知)なら、毎回 AI で操作する代わりに、yUserscripty の部品にしてプログラムから命令できる(動かすたびのトークンが 0。Tampermonkey の登録は済み)。手順は手元の非公開の repo の knowledge/patterns/yuserscripty-parts.md。1 回だけの作業や、判断が要る作業はこのまま進める。'''
+
+# cargo's target selection (--example, --bin, --lib, ...) applies to every
+# -p: `cargo build -p a --example x -p b` builds only examples, so b's
+# binaries stayed old and an A/B measured a stale build twice.
+[[rule]]
+id = "cargo-example-multi-package-reminder"
+event = "PreToolUse"
+tools = '^Bash$'
+fields = ["tool_input.command"]
+all = ['cargo[[:space:]]+(build|b|run)([[:space:]]|$)', '--example', '-p[[:space:]][^;&|]*-p[[:space:]]']
+action = "context"
+message = '''cargo のビルド対象の指定(--example・--bin・--lib など)は、指定したすべての -p に適用される。cargo build -p a --example x -p b は例だけをビルドし、b の本体(bin)は再ビルドしない。本体も必要なら、別の cargo build に分ける。計測する前に、使う実行ファイルの更新時刻が最後の変更より後かを確認する(docs/perf-compare.md)。'''
+
+# Two checkouts of one repo (worktrees) built into one CARGO_TARGET_DIR give
+# the workspace crates the same artifact names: the other checkout's build
+# overwrote them, and the next build in the first checkout reused them (its
+# sources were older), so a binary ran the other version's code.
+[[rule]]
+id = "cargo-shared-target-dir-reminder"
+event = "PreToolUse"
+tools = '^Bash$'
+fields = ["tool_input.command"]
+all = ['CARGO_TARGET_DIR=', 'cargo[[:space:]]']
+action = "context"
+message = '''同じ repo の別の checkout(worktree)と build の出力先(CARGO_TARGET_DIR)を共有すると、workspace の crate のビルド成果物が同じ名前になって上書きされる。元の checkout で次にビルドするとき、ソースの更新時刻が古いので上書きされたビルド成果物が再利用され、別のバージョンのコードの実行ファイルになる。出力先を分けるか、共有した後は元の checkout で該当の crate のソースを touch して再ビルドし、バージョンで結果の異なる入力を 1 つ与えて確認する。'''
+
+# Choices compared with properties (accuracy, speed, whether it works) that
+# were guessed, not tried, though a short test would have settled them: in-
+# browser image libraries were offered as "may be off in strokes and shadows"
+# and a weaker option recommended, when a few minutes of measurement showed
+# one at 0.67% and a fix to 0.002% (2026-10-23). Choices go to the side pane
+# as a note (Choices in Text), so that is where this is checked.
+[[rule]]
+id = "untested-choice-reminder"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['(^|[^[:alnum:]_-])ysidepaney[[:space:]]+post[[:space:]]+note([[:space:]]|$)']
+action = "context"
+message = '''選択肢を比較する note なら: 比較している性質(精度・速度・動作するか・対応範囲)に、検証せずに書いたものはないか。短時間で検証できるなら、先に fork か subagent で検証し(メインの会話に途中の出力を持ち込まない)、結果を添えて提示する。検証できないもの(時間・費用がかかる、相手の判断が必要)は「推測」と書く。検証していない弱点を理由に、手間の少ない案を推奨しない。対処の案なら、案ごとに: 案が使う部品(agent の tools・hook の入力・コマンド)がその動作をできるかを定義で読んだか。原因と書いた条件で、失敗した実例が再現するか。直した後に新しく起きること(抑えられていた出力が出る等)を書いたか。'''
+
+# The rule above fires only on `ysidepaney post note`. Options were later
+# appended to an already posted note with `cat >>`, and a weakness written
+# without trying it ("three columns would cramp the figure") went out
+# unchecked; a screenshot showed it fit (2026-11-24). This one fires on the
+# words for a weakness wherever an option's text is written.
+[[rule]]
+id = "untested-weakness-reminder"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell|Write|Edit)$'
+fields = ["tool_input.command", "tool_input.content", "tool_input.new_string"]
+all = ['弱い点|弱点']
+action = "context"
+message = '''案の弱点を書いている。その弱点は検証したか。撮影・計測で数分で分かるなら、先に検証してから書く。検証できないもの(時間・費用がかかる、相手の判断が必要)は「推測」と書く。検証していない弱点で案を除外しない。作る手間・書き直しの手間は、弱点にも推奨の理由にも数えない。完成後の違い(動き・負荷・壊れ方・見た目)で比べる。'''
+
+# `git add ... | grep ...; git commit ...`: a pipeline's status is its last
+# command's, so a failed `git add` (a path renamed by `git mv` and no longer
+# there) went on to a commit that held only the renames, and a build broken
+# at that commit (2026-10-25).
+[[rule]]
+id = "piped-git-add-commit-guard"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['(^|[^[:alnum:]_-])git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+add([[:space:]]([^|;&]|&[^&])*)?\|[^|]', '(^|[^[:alnum:]_-])git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+commit([[:space:]]|$)']
+action = "deny-once"
+message = '''git add の出力をパイプに渡したまま、同じコマンドで git commit している。パイプの最後のコマンド(grep など)の結果だけが残るので、git add が失敗しても commit へ進む(git mv で名前を変更した古いパスを add して、名前の変更だけの commit が作成された)。パイプを使わずに git add ... && git commit と連結するか、add の後に git status --short で確認してから commit する。意図どおりなら同じコマンドを再実行すれば通る。'''
+
+# A commit with a pathspec takes the file from the working tree, not the
+# index, so lines staged on their own (git stage-own-edit) stop mattering and
+# other sessions' uncommitted lines in that file go in too.
+[[rule]]
+id = "commit-pathspec-guard"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['(^|[^[:alnum:]_-])git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+commit[[:space:]][^|;&]*[[:space:]]--[[:space:]]+[^[:space:]-]']
+action = "deny-once"
+message = '''git commit -- <path> は index ではなく作業ツリーの内容を丸ごと commit する。部分 stage(git stage-own-edit)は無視され、同じ file の他の session の未コミットの行も含まれる。部分 stage したなら path の指定を削除し、git diff --cached --name-only で確認して git commit する。file の変更が全部自分のものなら同じコマンドを再実行すれば通る。'''
+
+# Sessions that share a working tree share HEAD too. An amend run 14 seconds
+# after the session's own commit replaced the message of a commit another
+# session had made in between, and a third commit landed on top before it
+# was noticed (2026-12-08). The command passes when it reads HEAD itself.
+[[rule]]
+id = "amend-head-own-guard"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['(^|[^[:alnum:]_-])git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+commit[[:space:]]([^|;&]|&[^&])*--amend']
+none = ['rev-parse[[:space:]]+(--[a-z0-9=-]+[[:space:]]+)*HEAD']
+action = "deny-once"
+message = '''git commit --amend は HEAD の commit を置き換える。作業ツリーを共有している別の session が、自分の commit の後に commit していると、その commit が置き換わる(メッセージが上書きされ、stage した変更がそこに入る)。同じコマンドの中で HEAD を確認してから amend する: [ "$(git rev-parse HEAD)" = "$(git rev-parse <自分の commit>)" ] && git commit --amend …。HEAD が別の commit なら amend せず、新しい commit にする(git reset --soft HEAD~1 も同じ)。作業ツリーをほかの session と共有していないなら、同じコマンドを再実行すれば通る。'''
+
+# The full listing of scoop config prints gh_token in the clear, and output
+# that reaches the transcript cannot be taken back.
+[[rule]]
+id = "scoop-config-secret-guard"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['(^|[;&|(`[:space:]])scoop[[:space:]]+config([[:space:]]+(gh_token|[0-9]?>[^[:space:]]*))*[[:space:]]*($|[;&|)])']
+action = "deny-once"
+message = '''scoop config の一覧と scoop config gh_token は、GitHub のトークンをそのまま出力する。出力は会話のログに残り取り消せない。必要な項目だけを scoop config <項目名> で取得する。トークンの有無だけなら値を出力せずに調べる。値が出力されないと確認したなら同じコマンドを再実行すれば通る。'''
+
+# Git Bash rewrites a one-letter MSBuild switch such as /p:Name=Value before
+# dotnet sees it (the leading / is dropped, so it reads as p:Name=Value and
+# fails with MSB1008). The rule was in docs/bash.md but not read before a
+# dotnet publish run from Git Bash.
+[[rule]]
+id = "dotnet-slash-switch-guard"
+event = "PreToolUse"
+tools = '^Bash$'
+fields = ["tool_input.command"]
+all = ['(^|[;&|(`])[[:space:]]*(dotnet|msbuild)([.]exe)?[[:space:]]', '[[:space:]]/[[:alpha:]]:']
+none = ['MSYS_NO_PATHCONV=1', "MSYS2_ARG_CONV_EXCL="]
+action = "deny"
+message = '''Git Bash は /p:Name=Value のような 1 文字の MSBuild のスイッチを、dotnet に渡す前に変換する(先頭の / が削除されて MSB1008 で失敗する)。-p:Name=Value のように - で書く(-c・-r・-o と同じ形式)。docs/bash.md の「MSYS パス変換が /X 形式オプションを破壊」。'''
+
+# The AutoHotkey scripts no longer reload when a file changes: reloading on
+# every save once loaded a half-edited file and left error dialogs behind.
+# They reload only when asked, so an edit has to be followed by that request.
+[[rule]]
+id = "ahk-reload-reminder"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.file_path"]
+all = ['[\\/]autohotkey[\\/][^\\/]+\.ahk$']
+action = "context"
+message = '''dotfiles の AutoHotkey のスクリプトは、ファイルが変更されても再読み込みしない。.ahk の編集を全部終えたら、AutoHotkey64.exe /ErrorStdOut /validate <file> で構文を確認してから、ahk-reload を実行して再読み込みする(途中で再読み込みすると、編集の途中の状態でエラーになる)。'''
+
+# Windows' game list stores the resolved path, while a running process can
+# report the same exe through a junction, so plain string comparison misses
+# the game. Two tools resolved both paths; a third written later did not.
+[[rule]]
+id = "game-list-final-path-reminder"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.new_string", "tool_input.content"]
+all = ['GameConfigStore']
+none = ['GetFinalPathName|FinalPath|final_path|canonicalize']
+action = "context"
+message = '''Windows のゲームの一覧(GameConfigStore の MatchedExeFullPath)と、実行中のプロセスのパスは、ジャンクションや symlink を経由すると同じ実行ファイルでも別の文字列になる。比較する前に、両方を GetFinalPathNameByHandleW で実体のパスに変換し、小文字に統一する。'''
+
+# A message to another session failed because its inbox was gone: the
+# session had restarted and taken a new name. The list's names alone could
+# not tell which one it was, but the live sessions' records could. The same
+# restart can leave a /branch copy holding the original's name, so the
+# other sessions' messages for the original reach the copy instead.
+[[rule]]
+id = "stale-peer-address-reminder"
+event = "PostToolUse"
+tools = '^SendMessage$'
+fields = ["tool_response.message", "tool_response"]
+all = ['ENOINBOX']
+action = "context"
+message = '''宛先の会話が見つからない。再起動して名前が変更されたのかもしれない。ListAgents の名前で識別できなければ、~/.claude/sessions/*.json の name・sessionId から会話のログ(~/.claude/projects/<cwd を - にした名前>/<sessionId>.jsonl)を開き、タイトル(customTitle)と内容で現在の名前を探す。それでも特定できなければユーザーに確認する。あわせて ListAgents の 1 行目で、この会話が相手の元の名前を名乗っていないかを確認する。名乗っていれば、ほかの会話からの相手宛ての連絡がここに届くので、ユーザーに /rename を依頼する。'''
+
+# A commit ends a unit of work. The proposals noted in the inbox during it
+# were not raised at the commit; they came up when the user asked for them
+# (2026-12-06).
+[[rule]]
+id = "commit-meta-inbox-reminder"
+event = "PostToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['(^|[;&|(`[:space:]])git([[:space:]]+-[cC][[:space:]]+[^[:space:]]+)*[[:space:]]+commit([[:space:]]|$)']
+action = "context-once"
+# One reminder a session, whatever the commit command says.
+once_per = "session"
+message = '''commit は作業の区切り。~/.claude/meta-inbox.md に、この作業で溜めた修正案が何件あるかを数える(1 案は題の行 1 つ。数えるのは `grep -c '^## ' ~/.claude/meta-inbox.md`。この会話で足した件数と、全体の件数を分けて書く)。あれば、この応答で件数を伝え、skill meta-update の起動を提案する(無ければ言及しない)。'''
+
+# A session about to end wrote its pending meta-update proposal into the
+# handoff for another session instead of running it, and the item was only
+# raised after the user asked. Ending a session is a task boundary.
+[[rule]]
+id = "handoff-meta-update-file-reminder"
+event = "PreToolUse"
+tools = '^(Write|Edit)$'
+fields = ["tool_input.file_path"]
+all = ['(?i)handoff|引き継ぎ']
+action = "context-once"
+once_per = "session"
+message = '''引き継ぎを書いている。meta-update の候補(再作業・誤誘導・行動指針・陳腐化)があれば、引き継ぎに回さず、この会話を終了する前にここで meta-update を起動する。会話を終了するのもタスクの区切り。'''
+
+[[rule]]
+id = "handoff-meta-update-message-guard"
+event = "PreToolUse"
+tools = '^SendMessage$'
+fields = ["tool_input.message"]
+all = ['meta-update']
+action = "deny-once"
+once_per = "session"
+message = '''ほかの会話への連絡に meta-update の候補を書いている。候補は相手に回さず、この会話で meta-update を起動して提案する(会話を終了するのもタスクの区切り)。相手の作業に必要な連絡だけなら、そのまま再送信してよい。'''
+
+# A reply that still waited on the user's answers ended by saying the
+# session could be ended, which reads as leave to close the tab. A phrase
+# quoted in 「」 (a reply describing this rule) is not read.
+[[rule]]
+id = "end-session-with-pending-question-guard"
+event = "Stop"
+fields = ["last_assistant_message"]
+equals = { stop_hook_active = "" }
+all = ['(会話|セッション|タブ)は?[^。\n」]{0,12}(終え|閉じ|消し)て(よい|いい|構わない|大丈夫)([^」]|$)', '(教えて|答えて|選んで|決めて)(ほしい|ください)|返事を待って|確認待ち']
+action = "block"
+message = '''回答を待つ質問を残したまま、会話を終えてよい・閉じてよいと書いている。終えてよいと書くのは、待つものが無いときだけ。質問を残すなら、終えてよいの文を削除し、何の回答を待っているかを書いて、書き直した返答だけを出力する。'''
+
+# "The same kind of slip, the second time" was written in three replies of
+# one session and only noted in the inbox; meta-update started when the user
+# asked for it (2026-12-06). The rule to start it in that very reply is in
+# CLAUDE.md, which is not in view while a reply is written.
+[[rule]]
+id = "repeat-slip-meta-update-guard"
+event = "Stop"
+fields = ["last_assistant_message"]
+equals = { stop_hook_active = "" }
+all = ['(同じ型|同じ外れ|同じ失敗)[^。\n]{0,20}[2-9２-９二三四五] ?(回目|度目)|直した(仕組み|決まり)の後[^。\n]{0,12}(同じ|失敗)']
+none = ['meta-update']
+action = "block"
+message = '''同じ型の失敗が 2 回目以上、または直した仕組みの後の同じ型の失敗、と書いている。記録先(meta-inbox)への追記で済ませず、この応答で skill meta-update を起動して案を提示し、書き直した返答だけを出力する。すでに起動して案を提示したなら、返答に meta-update と書く。'''
+
+# A report of measurements opened with tables of numbers, and the user asked
+# twice in one session what the result meant (2026-12-08). The rule to lead
+# with the conclusion is in a CLAUDE.md, not in view while a reply is
+# written. A reply with a table and several percentages counts as such a
+# report; a line that starts with 結論 (or its bold form) answers it.
+[[rule]]
+id = "report-conclusion-first-guard"
+event = "Stop"
+fields = ["last_assistant_message"]
+equals = { stop_hook_active = "" }
+all = ['^[[:space:]]*\|.*\|.*\|', '[0-9][%％]']
+none = ['^[[:space:]]*(\*\*)?結論']
+action = "block"
+message = '''表と割合(%)のある報告に、結論の行が無い。冒頭に **結論** の行を置き、使う人にとって何が変わるかを、頻度(◯行に 1 行・◯回に 1 回)と例(入力 → 今 → 変えた後)で書く。表と数はその後に、結論を支える分だけ置く。書き直した返答だけを出力する。測定の報告でなければ、冒頭に「結論:」の 1 行を足してそのまま出力してよい。'''
+
+# A training run took the GPU at 98% and most of its memory on the PC the
+# user was working on, and was stopped at the user's word (2026-12-08); later
+# a long measurement ran while the user played a game. Noted once per
+# session when a command trains a model or installs a CUDA build of torch.
+[[rule]]
+id = "heavy-job-share-reminder"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['(^|[ /\\])(train|finetune|fine_tune)[A-Za-z0-9_-]*\.py|download\.pytorch\.org/whl/cu[0-9]+|accelerate launch|torchrun']
+action = "context-once"
+once_per = "session"
+message = '''本人が使っている PC で重い処理(学習・推論のバッチ・長い計測)を始めるなら、既定で使う量に上限を付ける: GPU は 1 歩ごとに休みを挟み、メモリの割合を決める。CPU は優先度を最低にする(docs/windows-desktop.md の「CPU 使用率」)。GPU を分け合う決まり(リアルタイムの処理が優先)は docs/gpu.md。始める前の返答に「どれくらい使うか・どれくらいかかるか・止め方」を 1 行書く。'''
+
+# "The cause is not known" was written for some of the failures, and a
+# safeguard was recommended on top of the fix; asked whether the cause could
+# not be found, timing each part on its own and repeating the failure under
+# load found it within the hour (2026-12-08). The rule to make the first
+# move before writing "unconfirmed" did not name this wording.
+[[rule]]
+id = "cause-unknown-first-move-guard"
+event = "Stop"
+fields = ["last_assistant_message"]
+equals = { stop_hook_active = "" }
+all = ['原因(は|が|も)?[^。\n]{0,8}(未特定|不明|分かっていない|分からない|特定できていない)']
+none = ['切り分け|再現し|計測し|測っ']
+action = "block"
+message = '''原因が未特定・不明と書いている。そう書く前に、切り分けの最初の 1 手を済ませる(部品ごとに分けて所要を計測する、条件(負荷・件数・入力)を変えて再現する、失敗した実例を再度流す)。済ませたなら、何を試して何が分かったかを書く。原因が分からないまま、保険・回避の案を推奨に入れない。試してから、書き直した返答だけを出力する。'''
+
+# Secondary text (a lead, a field note, a hint) written for a screen: the
+# rule to let the layout explain was in docs/ui-design.md and was not read;
+# admin screens got leads and notes the user then had removed (2026-10-25).
+[[rule]]
+id = "ui-secondary-text-reminder"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.new_string", "tool_input.content"]
+all = ['^[[:space:]]*(lead|leads|notes?|hint|hints|caption|helperText|subtitle)[[:space:]]*:']
+action = "context"
+message = '''画面の説明・注記・補助のラベルを追加するなら: 見出し・配置・形で伝わるものは記載しない(~/.claude/docs/ui-design.md の「情報の量」)。残すのは、配置で伝えられない情報(エラー、取り返しのつかない操作の注意、あいまいな単位や時間帯)。読み上げに必要な名前は、表示せずに aria-label などに指定する。画面の文言でなければ無視してよい。'''
+
+# `pnpm --filter <pkg> exec vitest` runs vitest in the package's folder,
+# where the workspace root's config (jsdom, which sources) is not read: 296
+# tests failed that pass from the root, and nearly passed for a regression
+# (2026-10-25). The repo's TESTING.md said to run from the root.
+[[rule]]
+id = "vitest-in-package-reminder"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['(^|[^[:alnum:]_-])pnpm[[:space:]]+(-[^[:space:]]+[[:space:]]+)*(--filter|-F)[[:space:]=][^|;&]*[[:space:]](exec[[:space:]]+)?vitest([[:space:]]|$)']
+action = "context"
+message = '''package のフォルダで vitest を実行すると、workspace の root の vitest 設定(jsdom・読み込む src など)が読み込まれず、通るはずの test が失敗することがある。root から path で絞って実行する(例: pnpm exec vitest run packages/<name>)。その repo の TESTING.md の実行方法も確認する。'''
+
+# Drafts shown with discord-preview go to other people: the rules in
+# docs/external-japanese.md were known and not applied (a reason added in
+# brackets, no check result before the draft), 2026-10-25.
+[[rule]]
+id = "discord-preview-japanese-check"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['(^|[^[:alnum:]_])(python3?|py)(\.exe)?[[:space:]][^|;&]*discord-preview[/\\]scripts[/\\]preview\.py']
+action = "context"
+message = '''Discord に送信する下書きを提示する前に、下書きの file を ~/.claude/docs/external-japanese.md の規則で点検し、下書きを提示する返答の冒頭に点検の結果を 1〜2 行で書く(修正した箇所と規則の番号)。--serve で開いている間は、返答の前に毎回下書きの file を再読み込みする(ページで編集されていることがある)。ページで全文が閲覧できるので、チャットには下書きの全文を出力せず、送信先・添付・変更した箇所だけを書く。'''
+
+# An HTML page handed over in a reply had only been checked with grep (a
+# count and a word search); opened in the browser, its Markdown showed as
+# raw marks. The page was written by a script through Bash, so a rule on
+# Write would not have seen it: the reply that hands the page over is the
+# point to check. A reply that says the page was captured is not blocked.
+[[rule]]
+id = "html-handover-capture-guard"
+event = "Stop"
+fields = ["last_assistant_message"]
+equals = { stop_hook_active = "" }
+all = ['(file:///|(^|[^A-Za-z])[A-Za-z]:[\\/])[^\s`]*\.html']
+none = ['撮っ|撮り|撮影|スクリーンショット']
+action = "block"
+message = '''返答で HTML のページを渡しているが、表示を確認したことが書かれていない。渡す前にブラウザで開いて撮影し、表示を確認する。件数や語の grep だけで済ませない(Markdown がレンダリングされずに記号のまま表示されていた例がある)。
+手早く撮影する方法: "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --disable-gpu --hide-scrollbars --window-size=1400,3000 --screenshot=<png> <file の URL> の後、Read で画像を確認する。
+確認したら、そのことを返答に書いて再出力する。'''
+
+# A page reworked many times in one conversation was handed over as
+# file:///, so the owner reloaded it by hand after every fix and asked for
+# it to update by itself (2026-12-07). bin/live-page serves a folder and
+# reloads the open page when a file changes; yLocalhosty forwards
+# <name>.localhost to it. A page handed over as a Windows path with a
+# `start` command passed, the rule seeing only file:/// (2026-12-08): the
+# path cannot be clicked in the terminal either.
+[[rule]]
+id = "html-handover-live-guard"
+event = "Stop"
+fields = ["last_assistant_message"]
+equals = { stop_hook_active = "" }
+all = ['(file:///|(^|[^A-Za-z])[A-Za-z]:\\)[^\s`]*\.html|(^|[\s`])start\s+[^\s`]*\.html']
+none = ['[a-z0-9-]\.localhost|live-page']
+action = "block"
+message = '''返答で HTML のページを file:/// か Windows のパス(C:\…、start での案内)で渡している。Windows のパスは端末でクリックできないので、開く案内に使わない。修正して再確認するページなら、`live-page <フォルダ>` を run_in_background で起動し、yLocalhosty で公開するものの名前(例: storyboard)で登録して、http://<名前>.localhost/ を渡す(修正すると開いているページが自動で再読み込みし、閲覧位置も保持する)。1 回確認するだけで修正しないページなら file:/// のままでよく、そのときは「live-page は使わない: <理由>」と書いて再出力する。'''
+
+# Replies kept asking the owner to reload an open page after a change (a
+# preview page, a dev server's page after its data changed), and the owner
+# asked for no such requests at all (2026-12-08). The pages the tools serve
+# reload themselves (live-page, discord-preview, yTodoy --serve, Vite's own
+# updates); a Vite page whose data changed is reloaded with dev-open.
+[[rule]]
+id = "reload-request-guard"
+event = "Stop"
+fields = ["last_assistant_message"]
+equals = { stop_hook_active = "" }
+all = ['(再読み込み|リロード|読み込み直)[^。\n]{0,16}(してください|してほしい|お願い|していただ|すると|すれば|が要る|が必要)']
+none = ['仕組みが入る前']
+action = "block"
+message = '''返答で Owner にページの再読み込みを頼んでいる。Owner に再読み込みを頼まない。
+- 道具のページは、変更で自分で読み込み直す仕組みで出す: フォルダは live-page、discord-preview と yTodoy の --serve は版の確認、Vite の開発サーバーはコードの自動反映。仕組みの無いページなら、仕組みを足す
+- Vite のページでデータや設定を変えたとき: # の付かない URL を dev-open で開き直す(同じ URL を開き直すと読み込み直す。# が付くと移動だけになる)
+- 仕組みが入る前から開いているページで、最後の 1 回だけどうしても要るときは、その理由を同じ文に書く(「仕組みが入る前のページなので」)
+直したら、頼む文を除いて再出力する。'''
+
+# `stage-own-edit stage` counts as one's own every line changed since
+# `begin`, including lines another session added in between. Chained to a
+# commit, nobody read the count, and another session's line was committed
+# (2026-12-07). `--max` stages nothing when more lines would change.
+[[rule]]
+id = "stage-own-edit-commit-max"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+# Only commands that start a part of the line (after ^, &&, ||, ;, |), so the
+# words inside a commit message or a heredoc do not count (2026-12-07).
+all = ['(^|[;&|])[[:space:]]*git[[:space:]]+stage-own-edit[[:space:]]+stage', '(^|[;&|])[[:space:]]*git[[:space:]]+commit']
+none = ['(^|[;&|])[[:space:]]*git[[:space:]]+stage-own-edit[[:space:]]+stage[[:space:]]+--max']
+action = "deny-once"
+message = '''`git stage-own-edit stage` を commit につないでいるのに --max が無い。begin の後に他の session が足した行も自分の行に数えられ、数を誰も見ないまま commit される。自分が変えた行数(1 行を替えたら 2)を `stage --max <n>` に書く。多ければ何も stage されずに止まる。'''
+
+# Own lines staged by one command and committed by a later one were taken
+# by another session's commit in between (2026-12-08): the working tree's
+# index is shared. Stops a `stage` that no commit follows in the same command.
+[[rule]]
+id = "stage-own-edit-stage-alone"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+# Only commands that start a part of the line, as stage-own-edit-commit-max.
+all = ['(^|[;&|])[[:space:]]*git[[:space:]]+stage-own-edit[[:space:]]+stage']
+none = ['(^|[;&|])[[:space:]]*git[[:space:]]+commit']
+action = "deny-once"
+message = '''`git stage-own-edit stage` の後に commit が同じコマンドに無い。index は他の session と共有なので、間を空けると、他の session の git commit が stage した行を持っていく(逆に、自分の commit が他の session の stage を持っていくこともある)。`git stage-own-edit commit --max <n> -m <題> <file>...`(自分専用の index で commit する)を使うか、`stage --max <n> <file> && git commit …` でつなぐ。差分を見てから commit するなら、同じコマンドを再実行すれば通る。'''
+
+# A local page server was built and started without looking at yLocalhosty,
+# the resident forwarder that gives such pages a fixed name; the owner asked
+# why it was not used (2026-12-07).
+[[rule]]
+id = "local-server-ylocalhosty-reminder"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['http\.server|(^|[^[:alnum:]_.-])live-page([[:space:]]|$)']
+action = "context-once"
+once_per = "session"
+message = '''Owner に開いてもらうローカルのページは、yLocalhosty に名前を追加して http://<名前>.localhost/ で渡す。名前は、開くと何が表示されるかを表す語にする(例: storyboard。ほかの名前の付け方に合わせる)。一覧は手元の非公開の repo の project/ylocalhosty/sites.yaml(保存すると反映。書き方は C:\Main\Project\yLocalhosty\README.md)。登録済みの名前とポートを一覧で確認し、公開するものが変わったら名前も変更する。
+フォルダのページは python -m http.server でなく live-page <フォルダ> --port <番号>(dotfiles の bin/live-page)で出す。ファイルが変わると開いているページが自分で読み込み直すので、Owner に再読み込みを頼まずに済む。'''
+
+# A new post's draft was shown without --serve, so the page had no editing:
+# the skill named --serve only for replies, and the user edits every draft
+# on the page (2026-11-12).
+[[rule]]
+id = "discord-preview-serve-guard"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['(^|[^[:alnum:]_])(python3?|py)(\.exe)?[[:space:]][^|;&]*discord-preview[/\\]scripts[/\\]preview\.py']
+# Closing, listing, stopping and waiting for a check touch no draft (2026-12-06, 12-08).
+none = ['--serve|--close|--list|--stop|--wait-check']
+action = "deny-once"
+message = '''discord-preview の下書きは --serve で開き、ユーザーがページの「編集」で修正できるようにする(返信に限らない)。run_in_background で起動し、出力の SERVING の行の URL を渡す。自分で見た目を確認するだけなら、同じコマンドを再実行すれば通る。'''
+
+# The check waiter was started with its output thrown away (`>/dev/null &
+# disown`): it took the user's first check request and dropped it, and no
+# waiter was left for the next one (2026-12-14).
+[[rule]]
+id = "discord-preview-wait-check-background"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['discord-preview[/\\]scripts[/\\]preview\.py[^|;]*--wait-check', '/dev/null|\$null|Out-Null|disown|nohup|Start-Process|&[[:space:]]*$']
+action = "deny-once"
+message = '''discord-preview の --wait-check は、出力を捨てずに run_in_background で起動する。点検の依頼は、この処理が終わったときの出力の行で受け取る。出力を捨てたり shell の & で切り離したりすると、依頼を受け取っても知らせが届かず、次の依頼を待つ処理も残らない。意図どおりなら同じコマンドを再実行すれば通る。'''
+
+# A TODO left where the design had settled the wording is easy to miss until
+# the screen is live.
+[[rule]]
+id = "prod-deploy-todo-check"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['(^|[^[:alnum:]_-])deploy([^[:alnum:]_-]|$)', '--env[[:space:]=]+(prod|production)([^[:alnum:]_-]|$)']
+action = "context-once"
+once_per = "session"
+message = '''本番に出す前に、変えた画面のコードの TODO を grep し、設計の文書で決まった画面の文がコードに入っているかを照合したか。済んでいなければ、出す前に確認する。'''
+
+# nvidia-smi shows only dedicated VRAM. On Windows an overflow spills into
+# shared GPU memory (system RAM) without an OOM error, so a run judged to
+# have room by nvidia-smi grew to tens of GB of RAM and ran 10x slower
+# (2026-10-25). docs/local-llm.md had the spill, for llama.cpp only.
+[[rule]]
+id = "nvidia-smi-shared-memory-note"
+event = "PreToolUse"
+tools = '^(Bash|PowerShell)$'
+fields = ["tool_input.command"]
+all = ['(^|[^[:alnum:]_-])nvidia-smi(\.exe)?([[:space:]]|$|;|\|)']
+# A commit message that names nvidia-smi does not run it.
+none = ['(^|[^[:alnum:]_-])git[[:space:]]([^|;&]*[[:space:]])?commit([[:space:]]|$)']
+action = "context"
+message = '''nvidia-smi の Memory-Usage は専用 VRAM だけ。Windows では VRAM が溢れてもメモリ不足のエラーにならず、共有 GPU メモリ(RAM)を使用して、速度が低下しつつ RAM を消費し続ける(NVIDIA の sysmem fallback)。空き容量を判断するときは Get-Counter '\GPU Process Memory(pid_<PID>*)\Shared Usage' も確認する(0 付近でなければ溢れている)。~/.claude/docs/windows-desktop.md の「GPU の VRAM が溢れる」'''
+
+# An entry added to the shared game data without the image an app shows for it
+# fails the app's image test once the app takes the new version.
+[[rule]]
+id = "gamedata-entry-images-reminder"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.file_path"]
+all = ['[\\/]packages[\\/]os-gamedata[\\/]']
+action = "context"
+message = '''os-gamedata に項目を追加するなら、利用側の app にもその項目の画像が必要。画像がないと、app が kit のバージョンを上げたときに app の test が失敗する。追加したら、利用側の app を担当する session に通知する(相手は ListAgents で確認する)。'''
+
+# A reply that starts with a choice label and goes on to ask something may be
+# a question about that choice, not the decision ("N1 これは…か"
+# does not choose N1). A line that holds
+# labels and nothing else states the decision, so a reply with such a line is
+# let through even when another line asks something (a question
+# on the first line and "Y1 Z1" on the second).
+[[rule]]
+id = "choice-label-question-reminder"
+event = "UserPromptSubmit"
+fields = ["prompt"]
+all = ['''^[[:space:]]*[A-Z][0-9]{1,2}([[:space:]]|$)''', '''(か|ですか|の\?|\?|？)[[:space:]]*$''']
+none = ['''^[[:space:]]*([A-Z][0-9]{1,2}|[A-Z])([[:space:]]+([A-Z][0-9]{1,2}|[A-Z]))*[[:space:]]*$''']
+action = "context"
+message = '''返信が選択肢の記号で始まり、質問が続いている。記号は決定ではなく、その案についての質問の前置きのことがある。まず質問に回答し、その案に決めるのかを確認してから、決定として作業を進める(fork・commit・記録)。'''
+
+# Faint text drawn in the palette's bright black (ratatui Color::DarkGray,
+# SGR 90) is close to the ground in common palettes: a TUI used it for all its
+# secondary text and the user found it almost unreadable (2026-11-09). Not for
+# grounds (bg), where the colour is fine.
+[[rule]]
+id = "faint-text-darkgray-reminder"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.new_string", "tool_input.content"]
+all = ['fg\(Color::DarkGray\)|\[90m']
+action = "context"
+message = '''文字色に DarkGray(ANSI 8 = bright black)を使おうとしている。多くの配色で背景色に近く、文字は判読できない(暗い配色でも明るい配色でも 2:1 前後)。控えめな文字は Gray(ANSI 7)にする。DIM 属性は端末によって薄くならず、明るい配色では本文より濃くなる。背景色(bg)に使うのはよい(docs/ratatui.md の「控えめな文字の色」)。'''
+
+# crossterm says focus events are always on in Windows, and a check in the
+# first program run in a pane agreed, so a TUI never asked for them; started
+# again in the same pane's shell it got none and showed a stale focus state
+# (2026-11-09).
+[[rule]]
+id = "focus-events-request-reminder"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.new_string", "tool_input.content"]
+all = ['FocusGained|FocusLost']
+none = ['EnableFocusChange|\?1004h']
+action = "context"
+message = '''フォーカスの通知を使うなら、起動時に EnableFocusChange(ESC[?1004h)で要求し、終了時に Disable する。crossterm は Windows では常に届くと記載しているが、WezTerm の ConPTY では pane で最初に起動したプログラムにしか届かず、同じ shell で再起動すると届かない。端末は変化しか通知しないので、起動時の状態は別途判定する(docs/ratatui.md の「フォーカスの通知」)。'''
+
+
+# Rewording a word the user found unclear into the word's literal
+# translation, or into another equally abstract word, was flagged as unclear
+# again twice in a row (2026-12-07, 12-08). The rewording has to name the
+# concrete thing or an example. In documents whose rules keep examples out of
+# the body (slides), following this by adding examples was undone twice
+# (2026-12-18), so there the concrete part goes into the wording instead.
+[[rule]]
+id = "unclear-word-rephrase-reminder"
+event = "UserPromptSubmit"
+fields = ["prompt"]
+all = ['''わかりにく|分かりにく|わからな|分からな|伝わらな|伝わるかな|←[？?]''']
+action = "context"
+message = '''語が分かりにくいという指摘なら、その語の直訳や、同じくらい抽象的な別の語に置き換えない。指す具体的な物か例(実物の名前、同じページにある例)が分かる言い方にする。具体が手元になければ、出どころ(原文・参考文献の論文・公式の説明)で確かめてから書く。本文に例を入れない決まりがある文書(スライドなど)では、例を本文に追加せず、何の中の何か・何の数かを言葉で補う。'''
+# A ```compare block (before/after shown with character highlights) is drawn
+# only by ysidepaney's note view; in the chat it showed as raw text, several
+# times in one session, until the user pointed it out (2026-12-04). Blocks
+# once per reply; the rewrite is not blocked again.
+[[rule]]
+id = "compare-block-in-chat-guard"
+event = "Stop"
+fields = ["last_assistant_message"]
+# A false or missing stop_hook_active reads as empty.
+equals = { stop_hook_active = "" }
+all = ['(^|\n)[[:space:]]*```compare']
+action = "block"
+message = '''直前の返答に ```compare のブロックがある。compare は ysidepaney の note でだけ前後の差分が描画され、チャットではプレーンテキストになる。比較する文が長ければ ysidepaney の note に記載し(skill ysidepaney)、チャットでは「前:」「後:」を別の行に書いて、書き直した返答だけを出力する。'''
+
+# Asking the user to do something and to say when it is done ("済んだら
+# 知らせて") made them come back only to report it; the user asked for the
+# agent to notice by itself (2026-12-06). Many results can be checked by a
+# program (a secret listed by gh, a file, an API answer, a page's state), so a
+# background wait can notice them. Blocks once per reply; the rewrite is not
+# blocked again, so a request that truly cannot be watched (a browser sign-in)
+# can stay, with its reason.
+[[rule]]
+id = "user-action-detect-reminder"
+event = "Stop"
+fields = ["last_assistant_message"]
+equals = { stop_hook_active = "" }
+all = ['(済んだら|終わったら|できたら|入れたら|押したら|作ったら|設定したら|ログインしたら)[^\n]{0,12}(知らせて|教えて|連絡して|返事して)']
+action = "block"
+message = '''ユーザーに操作を依頼し、済んだら知らせてと書いている。結果を自動で確認できるなら(gh secret list・ファイルの有無・API の応答・ページの状態など)、同じ返答でバックグラウンドの待機(run_in_background で一定の間隔で確認し、変化したら終了する。タイムアウト付き)を起動し、検知したら続きを自分で進めると書き直す。確認する手段が無い操作(ブラウザのログインなど)だけ通知を依頼し、その理由を書く。'''
+
+# The rule above only sees the wording "tell me when it is done". A reply
+# that left a step to the user ("(本人)", "押すのは本人") without that wording
+# went through with no wait set, and the user had to come back to report a
+# click that the page's own state showed (2026-12-10). A reply that names the
+# wait, or says why none can be set, goes through.
+[[rule]]
+id = "user-action-detect-reminder"
+event = "Stop"
+fields = ["last_assistant_message"]
+equals = { stop_hook_active = "" }
+all = ['\(本人\)|押すのは本人|本人が押す|本人の操作']
+none = ['待機|検知|見張']
+action = "block"
+message = '''本人の操作を待つ形の返答で、結果を確かめる待機に触れていない。結果を自動で確認できるなら(ファイルの有無・API の応答・ページの状態など)、同じ返答でバックグラウンドの待機を起動し、検知したら続きを自分で進めると書く。ブラウザのページの状態は、ページに見張りの JS を入れ、ローカルの待ち受けへ知らせる形で検知できる(手順は手元の非公開の repo の knowledge/patterns/browser-user-action-watch.md)。待機を仕掛けられない操作、または本人の操作で作業が終わり続きが無い場合は、その理由を「待機」か「検知」の語を使って 1 行で書く。書き直した返答だけを出力する。'''
+
+# Files sent out (mail, web forms) were attached from wherever they were
+# made, so the owner had no single place to check what went out (2026-12-11).
+# They are copied to ~/Outbox/<date>_<to>/ first and attached from there.
+# The paths arrive as a JSON array, so the whole array must be Outbox paths.
+[[rule]]
+id = "attach-outbox-guard"
+event = "PreToolUse"
+tools = '^mcp__claude-in-chrome__file_upload$'
+fields = ["tool_input.paths"]
+all = ['\S']
+none = ['^\[\s*("(?:[Cc]:|/c)?[\\/]+Users[\\/]+ycook[\\/]+Outbox[\\/]+[^"\\/]+[\\/]+[^"]+"\s*,?\s*)+\]$']
+action = "deny"
+message = '''外部に送る・提出するファイルは、添付する前に C:\Users\ycook\Outbox\YYYY-MM-DD_<送り先>\ にコピーし、そこから添付する(元のファイルの置き場は変えない)。置いたらそのフォルダを explorer.exe で開き、報告にパスを書く。Owner がローカルで送る物を確かめるため。'''
+
+# A beacon to the local listener returned true from a page and never arrived,
+# while fetch from the same page did (2026-12-18), so the user had to report a
+# send the watcher was set to catch.
+[[rule]]
+id = "local-listener-beacon-guard"
+event = "PreToolUse"
+tools = '^mcp__claude-in-chrome__javascript_tool$'
+fields = ["tool_input.text"]
+all = ['''sendBeacon\(\s*[`'"]https?://(127\.0\.0\.1|localhost)''']
+action = "deny-once"
+message = '''手元の待ち受けへの sendBeacon は、true を返しても届かない(2026-12-18 に再現)。fetch を使う。外のサイトでは、先にそのタブで navigator.permissions.query({name:'local-network-access'}) を読み、granted でなければ本人に許可の表示が出ることを伝える(手元の非公開の repo の knowledge/patterns/browser-user-action-watch.md)。'''
+
+# A sample that plays over time with a replay button only makes the reader
+# press replay for every option compared. Said when the written text draws by
+# animation frame and offers a replay, with no range input.
+[[rule]]
+id = "sample-replay-controls-reminder"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.new_string", "tool_input.content"]
+all = ['requestAnimationFrame', 'もう一度|最初から再生|リプレイ']
+none = ['type="range"']
+action = "context"
+message = '''時間で進む表示に、再生し直すボタンがあり、時点のスライダーが無い。見本なら、終わったら自動で繰り返し、止めるボタンと時点のスライダー(離すとそこから再生が続く)を配置し、止めている間も切り替えが効くようにする(docs/ui-design.md の「時間で進む見本」)。見本でなければそのままでよい。'''
+
+# A sample with lettered option buttons kept the choice in memory only; the
+# page server reloads on every edit, so each edit resets what was picked.
+# Said when the text holds option names that begin with
+# a letter and 1 and 2, and nothing that stores the choice.
+[[rule]]
+id = "sample-choice-keep-reminder"
+event = "PreToolUse"
+tools = '^(Edit|Write)$'
+fields = ["tool_input.new_string", "tool_input.content"]
+all = ['[">`\x27][A-Z]1 ', '[">`\x27][A-Z]2 ']
+none = ['localStorage', 'searchParams', 'URLSearchParams', 'location\.hash']
+action = "context"
+message = '''記号つきの案を切り替える見本に、選択を覚える処理(localStorage か URL のクエリ)が無い。ファイルを書き換えると自動で読み込み直すサーバーで出すと、書き換えのたびに本人の選択が初期値に戻る。選択を保存して読み込み時に戻し、検査に「選んでから読み込み直しても選択が残る」を入れる(docs/ui-design.md)。'''
+
+# A page was changed by an edit script run through Bash, so the reminder for
+# Edit and Write did not come. Said
+# once a session when a command names a screen's file and a way of rewriting.
+[[rule]]
+id = "ui-design-script-edit-reminder"
+event = "PreToolUse"
+tools = '^Bash$'
+fields = ["tool_input.command"]
+all = ['[.](tsx|jsx|vue|svelte|css|html)([[:space:]"\x27]|$)', '(^|[;&|(`[:space:]])(sed-keep-eol|sed[[:space:]]+-i|perl[[:space:]]+-pi|python[0-9.]*[[:space:]][^;&|]*edit[^;&|[:space:]]*[.]py)']
+action = "deny-once"
+once_per = "session"
+message = '''画面のファイルをスクリプトで書き換えようとしている。Edit・Write のときと同じく、先に ~/.claude/docs/ui-design.md を読み、その指針(操作・確かめ方。動きの案の切り替えは、押した時点でその場面を再生する、など)に照らし合わせる。読んだら同じコマンドを再実行すれば通る。見た目に関わらない書き換えなら、そのまま再実行してよい。'''

@@ -1,6 +1,10 @@
 {
   "env": {
-    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1",
+    "YHOOKY_DOCS_DIR": "~/.claude/docs",
+    "YHOOKY_AGENT_DOC_DIRS": "C:/Main/Project/dotfiles/claude;C:/Main/Project/dotfiles/skills;C:/Main/Project/yhooky/src/builtin",
+    "LABEL_UNDEFINED_GUARD_SKIP": "D1",
+    "MCP_TIMEOUT": "120000"
   },
   "permissions": {
     "allow": [
@@ -58,6 +62,41 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$HOME/.claude/hooks/compact-owner-messages.py\"; exit 0",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$HOME/.claude/hooks/compact-instructions.py\"; exit 0",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "yhooky",
+            "args": [
+              "hook"
+            ],
+            "timeout": 10
+          }
+        ]
       }
     ],
     "Stop": [
@@ -69,6 +108,22 @@
             "args": [
               "hook"
             ],
+            "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "command -v ysidepaney >/dev/null 2>&1 && ysidepaney capture; exit 0",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$HOME/.claude/hooks/publish-review-log.py\"; exit 0",
             "timeout": 15
           }
         ]
@@ -87,6 +142,26 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v ysidepaney >/dev/null 2>&1 && ysidepaney capture; exit 0",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "TaskStop",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pwsh -NoProfile -NonInteractive -File \"$HOME/.claude/hooks/taskstop-orphan-check.ps1\"",
+            "timeout": 15
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -100,6 +175,16 @@
               "hook"
             ],
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "TaskStop",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pwsh -NoProfile -NonInteractive -File \"$HOME/.claude/hooks/taskstop-orphan-check.ps1\"",
+            "timeout": 20
           }
         ]
       }

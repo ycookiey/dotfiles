@@ -1,0 +1,136 @@
+# Cases for the rules in ../docs-reminders.toml: `yhooky test claude/hooks/rules/tests/docs-reminders.toml`.
+
+[setup]
+env = { RULE_ONCE_STATE_DIR = "{root}/rule-once" }
+
+[[case]]
+name = "powershell-tool"
+rule = "doc-powershell-tool"
+expect = "context"
+input = { tool_name = "PowerShell", session_id = "dr1", tool_input = { command = "Get-ChildItem" } }
+
+[[case]]
+name = "powershell-file"
+rule = "doc-powershell-file"
+expect = "context"
+input = { tool_name = "Write", session_id = "dr2", tool_input = { file_path = 'C:\work\x.ps1', content = "Write-Host x" } }
+
+[[case]]
+name = "bash-file"
+rule = "doc-bash-file"
+expect = "context"
+input = { tool_name = "Write", session_id = "dr3", tool_input = { file_path = "C:/work/run.sh", content = "echo x" } }
+
+[[case]]
+name = "markdown-not-bash"
+rule = "doc-bash-file"
+expect = "quiet"
+input = { tool_name = "Write", session_id = "dr4", tool_input = { file_path = "C:/work/notes.md", content = "x" } }
+
+[[case]]
+name = "git-rebase"
+rule = "doc-git-history"
+expect = "context"
+input = { tool_name = "Bash", session_id = "dr5", tool_input = { command = "git rebase origin/main" } }
+
+[[case]]
+name = "git-status-quiet"
+rule = "doc-git-history"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "dr6", tool_input = { command = "git status --short && git log --oneline -3" } }
+
+[[case]]
+name = "wrangler-deploy"
+rule = "doc-cloudflare"
+expect = "context"
+input = { tool_name = "Bash", session_id = "dr7", tool_input = { command = "npx wrangler deploy" } }
+
+[[case]]
+name = "npm-install-local-quiet"
+rule = "doc-bootstrap"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "dr8", tool_input = { command = "npm install" } }
+
+[[case]]
+name = "scoop-install"
+rule = "doc-bootstrap"
+expect = "context"
+input = { tool_name = "Bash", session_id = "dr9", tool_input = { command = "scoop install ripgrep" } }
+
+[[case]]
+name = "gh-pr-other-repo"
+rule = "doc-oss-contribute"
+expect = "context"
+input = { tool_name = "Bash", session_id = "dr10", tool_input = { command = "gh pr create -R someone/tool --title x" } }
+
+[[case]]
+name = "gh-pr-own-repo"
+rule = "doc-oss-contribute"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "dr11", tool_input = { command = "gh pr create -R ycookiey/tool --title x" } }
+
+[[case]]
+name = "test-file"
+rule = "doc-gate-and-test"
+expect = "context"
+input = { tool_name = "Write", session_id = "dr12", tool_input = { file_path = "C:/work/src/a.test.ts", content = "x" } }
+
+[[case]]
+name = "count-by-pattern-script"
+rule = "count-by-pattern-check"
+expect = "context"
+input = { tool_name = "Write", session_id = "dr16", tool_input = { file_path = "C:/work/tools/pages.py", content = "import re\nfrom collections import Counter\nfound = Counter()\nfor page in pages:\n    if re.search(pattern, page):\n        found[name] += 1\n" } }
+
+[[case]]
+name = "count-by-pattern-edit"
+rule = "count-by-pattern-check"
+expect = "context"
+input = { tool_name = "Edit", session_id = "dr17", tool_input = { file_path = "C:/work/tools/count.sh", old_string = "x", new_string = "grep -c 'display: flex' slides.md | wc -l" } }
+
+[[case]]
+name = "count-by-pattern-no-count"
+rule = "count-by-pattern-check"
+expect = "quiet"
+input = { tool_name = "Write", session_id = "dr18", tool_input = { file_path = "C:/work/tools/rename.py", content = "import re\nprint(re.sub(pattern, new, text))\n" } }
+
+[[case]]
+name = "count-by-pattern-document"
+rule = "count-by-pattern-check"
+expect = "quiet"
+input = { tool_name = "Write", session_id = "dr19", tool_input = { file_path = "C:/work/docs/result.md", content = "列を分けているページは 27 ページ。正規表現で数えた" } }
+
+[[case]]
+name = "rank-from-counts-write"
+rule = "rank-from-counts-check"
+expect = "context"
+input = { tool_name = "Write", session_id = "dr20", tool_input = { file_path = "C:/work/docs/plan.md", content = "進める順の理由: 誤りの行の数の多い順" } }
+
+[[case]]
+name = "rank-from-counts-edit"
+rule = "rank-from-counts-check"
+expect = "context"
+input = { tool_name = "Edit", session_id = "dr21", tool_input = { file_path = "C:/work/docs/plan.md", old_string = "x", new_string = "使う回数で並べた" } }
+
+[[case]]
+name = "rank-from-counts-plain-order"
+rule = "rank-from-counts-check"
+expect = "quiet"
+input = { tool_name = "Write", session_id = "dr22", tool_input = { file_path = "C:/work/docs/plan.md", content = "進める順: 表紙、目次、本文。件数は 3" } }
+
+[[case]]
+name = "websearch-once"
+rule = "websearch-summary-note"
+expect = "context"
+input = { hook_event_name = "PostToolUse", tool_name = "WebSearch", session_id = "dr13", tool_input = { query = "x" } }
+
+[[case]]
+name = "push-tags"
+rule = "push-all-tags-guard"
+expect = "deny"
+input = { tool_name = "Bash", session_id = "dr14", tool_input = { command = "git push origin --tags" } }
+
+[[case]]
+name = "push-named-tag"
+rule = "push-all-tags-guard"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "dr15", tool_input = { command = "git push origin v1.2.0 main" } }

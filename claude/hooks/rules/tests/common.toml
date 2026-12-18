@@ -302,40 +302,82 @@ expect = "quiet"
 command = "cmd.exe /c dir"
 
 [[case]]
-name = "devserver-pnpm-dev"
-rule = "devserver-launch-guard"
+name = "npm-bg-pnpm-dev"
+rule = "npm-background-guard"
 expect = "deny"
 input = { tool_input = { command = "cd app && pnpm dev --port 5190", run_in_background = true } }
 
 [[case]]
-name = "devserver-vite"
-rule = "devserver-launch-guard"
+name = "npm-bg-npx-vite"
+rule = "npm-background-guard"
 expect = "deny"
 input = { tool_input = { command = "npx vite --port 3000", run_in_background = true } }
 
 [[case]]
-name = "devserver-wrangler"
-rule = "devserver-launch-guard"
+name = "npm-bg-wrangler"
+rule = "npm-background-guard"
 expect = "deny"
 input = { tool_input = { command = "wrangler dev", run_in_background = true } }
 
 [[case]]
-name = "devserver-foreground"
-rule = "devserver-launch-guard"
+name = "npm-bg-foreground"
+rule = "npm-background-guard"
 expect = "quiet"
 input = { tool_input = { command = "pnpm dev", run_in_background = false } }
 
 [[case]]
-name = "devserver-build"
-rule = "devserver-launch-guard"
-expect = "quiet"
+name = "npm-bg-build"
+rule = "npm-background-guard"
+expect = "deny"
 input = { tool_input = { command = "pnpm exec vite build", run_in_background = true } }
 
 [[case]]
-name = "devserver-test"
-rule = "devserver-launch-guard"
-expect = "quiet"
+name = "npm-bg-test"
+rule = "npm-background-guard"
+expect = "deny"
 input = { tool_input = { command = "pnpm run test", run_in_background = true } }
+
+[[case]]
+name = "npm-bg-long-script"
+rule = "npm-background-guard"
+expect = "deny"
+input = { tool_input = { command = "cd /c/Main/Project/app && npm run precompute:sweep 2>&1 | tail -5", run_in_background = true } }
+
+[[case]]
+name = "npm-bg-npx-tsx"
+rule = "npm-background-guard"
+expect = "deny"
+input = { tool_input = { command = "npx tsx scripts/check.ts", run_in_background = true } }
+
+[[case]]
+name = "npm-bg-node-direct"
+rule = "npm-background-guard"
+expect = "quiet"
+input = { tool_input = { command = "node node_modules/.cache/precompute-sweep.mjs", run_in_background = true } }
+
+[[case]]
+name = "npm-bg-word-inside-name"
+rule = "npm-background-guard"
+expect = "quiet"
+input = { tool_input = { command = "cargo build --release --bin npm-audit-next", run_in_background = true } }
+
+[[case]]
+name = "npm-bg-word-as-argument"
+rule = "npm-background-guard"
+expect = "quiet"
+input = { tool_input = { command = "cd next && make all", run_in_background = true } }
+
+[[case]]
+name = "npm-bg-inside-bash-c"
+rule = "npm-background-guard"
+expect = "deny"
+input = { tool_input = { command = "bash -c \"npm run build\"", run_in_background = true } }
+
+[[case]]
+name = "npm-bg-after-assignment"
+rule = "npm-background-guard"
+expect = "deny"
+input = { tool_input = { command = "NODE_ENV=production npm run build", run_in_background = true } }
 
 [[case]]
 name = "settings-home"
@@ -348,6 +390,30 @@ name = "settings-project"
 rule = "settings-template-reminder"
 expect = "quiet"
 input = { tool_name = "Read", tool_input = { file_path = 'C:\Main\Project\app\.claude\settings.json' } }
+
+[[case]]
+name = "global-claude-md-dotfiles"
+rule = "global-claude-md-guard"
+expect = "deny"
+input = { tool_name = "Edit", tool_input = { file_path = 'C:\Main\Project\dotfiles\claude\CLAUDE.md' } }
+
+[[case]]
+name = "global-claude-md-home"
+rule = "global-claude-md-guard"
+expect = "deny"
+input = { tool_name = "Write", tool_input = { file_path = 'C:\Users\someone\.claude-1\CLAUDE.md' } }
+
+[[case]]
+name = "global-claude-md-project"
+rule = "global-claude-md-guard"
+expect = "quiet"
+input = { tool_name = "Edit", tool_input = { file_path = 'C:\Main\Project\app\CLAUDE.md' } }
+
+[[case]]
+name = "global-claude-md-project-dotclaude"
+rule = "global-claude-md-guard"
+expect = "quiet"
+input = { tool_name = "Edit", tool_input = { file_path = 'C:\Main\Project\app\.claude\CLAUDE.md' } }
 
 [[case]]
 name = "env-prefix-same-var"
@@ -430,19 +496,19 @@ command = '''echo "the timeout was hit"'''
 [[case]]
 name = "sed-i"
 rule = "sed-inplace-crlf-reminder"
-expect = "context"
+expect = "deny"
 command = "sed -i 's/a/b/' x.txt"
 
 [[case]]
 name = "sed-e-then-i"
 rule = "sed-inplace-crlf-reminder"
-expect = "context"
+expect = "deny"
 command = "cd x && sed -E -i.bak 's/a/b/' x.txt"
 
 [[case]]
 name = "sed-in-place-long"
 rule = "sed-inplace-crlf-reminder"
-expect = "context"
+expect = "deny"
 command = "sed --in-place 's/a/b/' x.txt"
 
 [[case]]
@@ -460,7 +526,7 @@ command = "cat x | sed 's/-i/x/'"
 [[case]]
 name = "sed-combined-flags"
 rule = "sed-inplace-crlf-reminder"
-expect = "context"
+expect = "deny"
 command = "sed -Ei 's/a+/b/' file.md"
 
 [[case]]
@@ -701,6 +767,114 @@ expect = "quiet"
 command = '''git status --short; git commit -m "docs"'''
 
 [[case]]
+name = "npm-publish-local"
+rule = "npm-publish-local-guard"
+expect = "deny"
+command = '''cd pkg && npm publish'''
+
+[[case]]
+name = "npm-publish-dry-run"
+rule = "npm-publish-local-guard"
+expect = "quiet"
+command = '''npm publish --dry-run'''
+
+[[case]]
+name = "npm-stage-publish"
+rule = "npm-publish-local-guard"
+expect = "quiet"
+command = '''npm stage publish'''
+
+[[case]]
+name = "npm-publish-config-name"
+rule = "npm-publish-local-guard"
+expect = "quiet"
+command = '''npm run publish-docs'''
+
+[[case]]
+name = "gh-pr-create"
+rule = "pr-create-guard"
+expect = "deny"
+command = '''gh pr create --base main --head feat/x --title "x" --body-file body.md'''
+
+[[case]]
+name = "npm-publish-in-commit-message"
+rule = "npm-publish-local-guard"
+expect = "quiet"
+command = '''git commit -q -m "feat: stop a local npm publish once"'''
+
+[[case]]
+name = "gh-pr-create-in-commit-message"
+rule = "pr-create-guard"
+expect = "quiet"
+command = '''git add a.toml && git commit -m "note gh pr create"'''
+
+[[case]]
+name = "gh-pr-view"
+rule = "pr-create-guard"
+expect = "quiet"
+command = '''gh pr view 1 --json state'''
+
+[[case]]
+name = "linux-ci-git-push"
+rule = "linux-ci-lint-reminder"
+expect = "context"
+command = '''git push origin main'''
+
+[[case]]
+name = "linux-ci-git-c-push"
+rule = "linux-ci-lint-reminder"
+expect = "context"
+command = '''cd repo && git -C ../kit push origin feat:main'''
+
+[[case]]
+name = "linux-ci-push-in-commit-message"
+rule = "linux-ci-lint-reminder"
+expect = "quiet"
+command = '''git commit -m "note git push order"'''
+
+[[case]]
+name = "linux-ci-pushd"
+rule = "linux-ci-lint-reminder"
+expect = "quiet"
+command = '''git stash push -m wip'''
+
+[[case]]
+name = "comment-version-colon"
+rule = "comment-version-history-reminder"
+expect = "context"
+input = { tool_name = "Edit", tool_input = { file_path = "eslint/index.cjs", old_string = "a", new_string = "// v3.0.0: moved the hooks rules to ESLint\nconst a = 1;" } }
+
+[[case]]
+name = "comment-version-since-ja"
+rule = "comment-version-history-reminder"
+expect = "context"
+input = { tool_name = "Write", tool_input = { file_path = "index.js", content = "// Strict 版 (v1.1.0 以降の opt-in)\nexport default [];\n" } }
+
+[[case]]
+name = "comment-version-hash"
+rule = "comment-version-history-reminder"
+expect = "context"
+input = { tool_name = "Write", tool_input = { file_path = "build.py", content = "# since v2.1 the cache is per user\n" } }
+
+[[case]]
+name = "comment-no-version"
+rule = "comment-version-history-reminder"
+expect = "quiet"
+input = { tool_name = "Edit", tool_input = { file_path = "a.ts", old_string = "a", new_string = "// Node 22.13 is needed for require(esm).\nconst a = 1;" } }
+
+[[case]]
+name = "comment-version-in-code-only"
+rule = "comment-version-history-reminder"
+expect = "quiet"
+input = { tool_name = "Write", tool_input = { file_path = "a.ts", content = "const version = \"v3.0.0\";\n" } }
+
+[[case]]
+name = "comment-version-in-string"
+rule = "comment-version-history-reminder"
+expect = "quiet"
+input = { tool_name = "Write", tool_input = { file_path = "a.ts", content = "const note = \"needs v3.0.0: see the README\";\n" } }
+
+[[case]]
 name = "pipe-status-tail"
 rule = "pipe-status-reminder"
 expect = "context"
@@ -825,10 +999,148 @@ input = { tool_name = "mcp__claude-in-chrome__form_input", tool_input = { value 
 env = { RULE_ONCE_STATE_DIR = "{root}/rule-once" }
 
 [[case]]
+name = "pp-write-number"
+rule = "percentage-point-wording-guard"
+expect = "deny"
+input = { tool_name = "Write", session_id = "pp1", tool_input = { file_path = "notes.md", content = "1種類では偏りなしより44.8ポイント低い" } }
+
+[[case]]
+name = "pp-write-number-again"
+rule = "percentage-point-wording-guard"
+expect = "context"
+input = { tool_name = "Write", session_id = "pp1", tool_input = { file_path = "notes.md", content = "1種類では偏りなしより44.8ポイント低い" } }
+
+[[case]]
+name = "pp-edit-template"
+rule = "percentage-point-wording-guard"
+expect = "deny"
+input = { tool_name = "Edit", session_id = "pp2", tool_input = { file_path = "build.js", new_string = "差は${gap.toFixed(1)}ポイント以内" } }
+
+[[case]]
+name = "pp-fullwidth-digit"
+rule = "percentage-point-wording-guard"
+expect = "deny"
+input = { tool_name = "Edit", session_id = "pp3", tool_input = { file_path = "a.md", new_string = "差は３ポイント" } }
+
+[[case]]
+name = "pp-counter-not-number"
+rule = "percentage-point-wording-guard"
+expect = "quiet"
+input = { tool_name = "Write", session_id = "pp4", tool_input = { file_path = "a.md", content = "3つのポイントを押さえる。ポイントカードを作る" } }
+
+[[case]]
+name = "pp-bound-in-percent"
+rule = "percentage-point-wording-guard"
+expect = "quiet"
+input = { tool_name = "Write", session_id = "pp5", tool_input = { file_path = "a.md", content = "手法の差は1%未満" } }
+
+[[case]]
+name = "python-stdin-heredoc"
+rule = "python-stdin-heredoc-guard"
+expect = "deny"
+input = { tool_name = "Bash", session_id = "py", tool_input = { command = "python -E -B - <<'EOF'\nEOF" } }
+
+[[case]]
+name = "python-stdin-heredoc-again"
+rule = "python-stdin-heredoc-guard"
+expect = "context"
+input = { tool_name = "Bash", session_id = "py", tool_input = { command = "python -E -B - <<'EOF'\nEOF" } }
+
+[[case]]
+name = "python-file-not-stdin"
+rule = "python-stdin-heredoc-guard"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "py", tool_input = { command = "python -E -B script.py <<'EOF'\nx\nEOF" } }
+
+[[case]]
+name = "python-c"
+rule = "python-stdin-heredoc-guard"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "py", tool_input = { command = "python -c 'print(1)'" } }
+
+[[case]]
+name = "python-stdin-heredoc-option-value"
+rule = "python-stdin-heredoc-guard"
+expect = "deny"
+input = { tool_name = "Bash", session_id = "pyx", tool_input = { command = "cd /x && python -X utf8 - <<'EOF' 2>/dev/null || echo no\nEOF" } }
+
+[[case]]
+name = "python-stdin-heredoc-after-redirect"
+rule = "python-stdin-heredoc-guard"
+expect = "deny"
+input = { tool_name = "Bash", session_id = "pyx5", tool_input = { command = "python -X utf8 -E - 2>/dev/null <<'EOF' || true\nEOF" } }
+
+[[case]]
+name = "python-file-after-option-value"
+rule = "python-stdin-heredoc-guard"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "pyx2", tool_input = { command = "python -X utf8 script.py <<'EOF'\nx\nEOF" } }
+
+[[case]]
+name = "python-stdin-empty-option-value"
+rule = "python-stdin-empty-guard"
+expect = "deny"
+input = { tool_name = "Bash", session_id = "pyx3", tool_input = { command = "python -X utf8 -W ignore -" } }
+
+[[case]]
+name = "python-script-after-option-value"
+rule = "python-stdin-empty-guard"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "pyx4", tool_input = { command = "python -X utf8 script.py" } }
+
+[[case]]
+name = "python-stdin-empty-leftover"
+rule = "python-stdin-empty-guard"
+expect = "deny"
+input = { tool_name = "Bash", session_id = "pye", tool_input = { command = "S=/tmp/x; python - 2>/dev/null; cat > $S/f.py <<'EOF'\nprint(1)\nEOF\npython $S/f.py" } }
+
+[[case]]
+name = "python-stdin-empty-again"
+rule = "python-stdin-empty-guard"
+expect = "context"
+input = { tool_name = "Bash", session_id = "pye", tool_input = { command = "S=/tmp/x; python - 2>/dev/null; cat > $S/f.py <<'EOF'\nprint(1)\nEOF\npython $S/f.py" } }
+
+[[case]]
+name = "python-stdin-empty-alone"
+rule = "python-stdin-empty-guard"
+expect = "deny"
+input = { tool_name = "Bash", session_id = "pye2", tool_input = { command = "python -" } }
+
+[[case]]
+name = "python-stdin-empty-and"
+rule = "python-stdin-empty-guard"
+expect = "deny"
+input = { tool_name = "Bash", session_id = "pye3", tool_input = { command = "cd /x && py -3 - && echo ok" } }
+
+[[case]]
+name = "python-stdin-pipe"
+rule = "python-stdin-empty-guard"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "pye4", tool_input = { command = "cat f.py | python -" } }
+
+[[case]]
+name = "python-stdin-redirect"
+rule = "python-stdin-empty-guard"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "pye4", tool_input = { command = "python - < f.py" } }
+
+[[case]]
+name = "python-stdin-heredoc-not-this-rule"
+rule = "python-stdin-empty-guard"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "pye4", tool_input = { command = "python - <<'EOF'\nprint(1)\nEOF" } }
+
+[[case]]
+name = "python-module-flag"
+rule = "python-stdin-empty-guard"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "pye4", tool_input = { command = "python -m pip list; python -c 'print(1)'; python script.py -" } }
+
+[[case]]
 name = "send-kagi-three"
 rule = "ja-kagi-overuse-send-guard"
 expect = "deny"
-contains = "一度だけ止めた"
+contains = "一度だけブロックした"
 input = { tool_name = "mcp__chat__send_message", session_id = "s", tool_input = { text = "「自然」と「資本」が「強い」という話" } }
 
 [[case]]
@@ -890,6 +1202,44 @@ name = "write-tool-bytes"
 rule = "crlf-write-reminder"
 expect = "quiet"
 input = { tool_name = "Write", tool_input = { file_path = "fix.py", content = "Path('a.rs').write_bytes(s.encode())\n" } }
+
+[[case]]
+name = "match-without-normalising"
+rule = "crlf-match-reminder"
+expect = "context"
+input = { tool_name = "Write", tool_input = { file_path = "patch.py", content = '''s = open(p, encoding="utf-8", newline="").read()
+s = s.replace("a\nb", "c")''' } }
+
+[[case]]
+name = "match-single-quoted-newline"
+rule = "crlf-match-reminder"
+expect = "context"
+input = { tool_name = "Write", tool_input = { file_path = "patch.py", content = '''s = open(p, newline='').read()''' } }
+
+[[case]]
+name = "match-after-normalising"
+rule = "crlf-match-reminder"
+expect = "quiet"
+input = { tool_name = "Write", tool_input = { file_path = "patch.py", content = '''s = open(p, encoding="utf-8", newline="").read()
+s = s.replace('\r\n', '\n')''' } }
+
+[[case]]
+name = "match-no-newline-argument"
+rule = "crlf-match-reminder"
+expect = "quiet"
+input = { tool_name = "Write", tool_input = { file_path = "notes.md", content = "plain text\n" } }
+
+[[case]]
+name = "question-about-looks"
+rule = "visual-options-reminder"
+expect = "context"
+input = { tool_name = "AskUserQuestion", tool_input = { questions = [{ question = "A. 見出しの出し方はどちらにするか", header = "A 見出し", multiSelect = false, options = [{ label = "A1 畳む", description = "" }, { label = "A2 薄く出す", description = "" }] }] } }
+
+[[case]]
+name = "question-not-about-looks"
+rule = "visual-options-reminder"
+expect = "quiet"
+input = { tool_name = "AskUserQuestion", tool_input = { questions = [{ question = "A. commit してよいか", header = "A commit", multiSelect = false, options = [{ label = "A1 する", description = "" }, { label = "A2 しない", description = "" }] }] } }
 
 [[case]]
 name = "reminder-not-for-bash"
@@ -1016,3 +1366,1634 @@ name = "word-skill"
 rule = "find-lock-holder-reminder"
 expect = "quiet"
 command = '''grep -n "skill" docs/a.md'''
+
+[[case]]
+name = "find-account-projects"
+rule = "find-claude-symlink-reminder"
+expect = "context"
+command = '''find ~/.claude-1/projects -name '*.jsonl' -newermt '2026-10-13 10:00' 2>/dev/null'''
+
+[[case]]
+name = "find-account-glob"
+rule = "find-claude-symlink-reminder"
+expect = "context"
+command = '''cd ~ && find .claude-1/projects .claude-[2-9]/projects -name '*.jsonl' 2>/dev/null | while read f; do echo "$f"; done'''
+
+[[case]]
+name = "find-account-quoted"
+rule = "find-claude-symlink-reminder"
+expect = "context"
+command = '''find "$HOME/.claude-2/skills" -name SKILL.md'''
+
+[[case]]
+name = "find-account-trailing-slash"
+rule = "find-claude-symlink-reminder"
+expect = "quiet"
+command = '''find ~/.claude-1/projects/ -name '*.jsonl' '''
+
+[[case]]
+name = "find-account-follow"
+rule = "find-claude-symlink-reminder"
+expect = "quiet"
+command = '''find -L ~/.claude-1/projects -name '*.jsonl' '''
+
+[[case]]
+name = "find-real-claude"
+rule = "find-claude-symlink-reminder"
+expect = "quiet"
+command = '''find ~/.claude/projects -name '*.jsonl' '''
+
+[[case]]
+name = "ls-account"
+rule = "find-claude-symlink-reminder"
+expect = "quiet"
+command = '''ls -la ~/.claude-1/projects'''
+
+[[case]]
+name = "find-claude-browsers"
+rule = "find-claude-symlink-reminder"
+expect = "quiet"
+command = '''find ~/.claude-browsers/profile -name Cookies'''
+
+[[case]]
+name = "stash-chain-pop"
+rule = "stash-chain-pop-reminder"
+expect = "context"
+command = '''git stash -q && npm run build && cp -r dist /tmp/base && git stash pop -q'''
+
+[[case]]
+name = "stash-chain-pop-push-u"
+rule = "stash-chain-pop-reminder"
+expect = "context"
+command = '''cd app && git stash push -u && make && git stash pop'''
+
+[[case]]
+name = "stash-list-then-pop"
+rule = "stash-chain-pop-reminder"
+expect = "quiet"
+command = '''git stash list && git stash pop'''
+
+[[case]]
+name = "stash-alone"
+rule = "stash-chain-pop-reminder"
+expect = "quiet"
+command = '''git stash -q && git switch other'''
+
+[[case]]
+name = "pinvoke-null-title"
+rule = "pinvoke-null-string-reminder"
+expect = "context"
+input = { tool_name = "PowerShell", tool_input = { command = '''Add-Type -Name U -Namespace W -MemberDefinition '[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr p, IntPtr a, string c, string n);'
+[W.U]::FindWindowExW([IntPtr]::new(-3), [IntPtr]::Zero, 'Cls', $null)''' } }
+
+[[case]]
+name = "pinvoke-nullstring"
+rule = "pinvoke-null-string-reminder"
+expect = "quiet"
+input = { tool_name = "PowerShell", tool_input = { command = '''Add-Type -Name U -Namespace W -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr FindWindowExW(IntPtr p, IntPtr a, string c, string n);'
+[W.U]::FindWindowExW([IntPtr]::new(-3), [IntPtr]::Zero, 'Cls', [NullString]::Value)''' } }
+
+[[case]]
+name = "null-without-pinvoke"
+rule = "pinvoke-null-string-reminder"
+expect = "quiet"
+input = { tool_name = "PowerShell", tool_input = { command = '''if ($x -eq $null) { 'none' }''' } }
+
+[[case]]
+name = "send-text-to-saved-pane"
+rule = "wezterm-send-text-reminder"
+expect = "context"
+command = "wezterm cli send-text --pane-id 3 --no-paste q"
+
+[[case]]
+name = "send-text-with-global-flag"
+rule = "wezterm-send-text-reminder"
+expect = "context"
+command = "wezterm cli --no-auto-start send-text --pane-id 3 hi"
+
+[[case]]
+name = "list-panes-only"
+rule = "wezterm-send-text-reminder"
+expect = "quiet"
+command = "wezterm cli list --format json"
+
+[[case]]
+name = "spawn-new-window"
+rule = "wezterm-new-window-reminder"
+expect = "context"
+command = "pane=$(wezterm cli --no-auto-start spawn --new-window -- nu)"
+
+[[case]]
+name = "start-new-process"
+rule = "wezterm-new-window-reminder"
+expect = "context"
+command = "wezterm --config-file x.lua start --always-new-process"
+
+[[case]]
+name = "spawn-into-current-window"
+rule = "wezterm-new-window-reminder"
+expect = "quiet"
+command = "wezterm cli spawn --cwd /tmp -- nu"
+
+[[case]]
+name = "start-word-in-other-text"
+rule = "wezterm-new-window-reminder"
+expect = "quiet"
+command = "wezterm cli list --format json | grep start"
+
+[[case]]
+name = "chrome-tabs-context"
+rule = "chrome-tabs-reminder"
+expect = "context"
+input = { tool_name = "mcp__claude-in-chrome__tabs_context_mcp", tool_input = { createIfEmpty = true } }
+
+[[case]]
+name = "chrome-tabs-create"
+rule = "chrome-tabs-reminder"
+expect = "context"
+input = { tool_name = "mcp__claude-in-chrome__tabs_create_mcp", tool_input = {} }
+
+[[case]]
+name = "chrome-navigate-quiet"
+rule = "chrome-tabs-reminder"
+expect = "quiet"
+input = { tool_name = "mcp__claude-in-chrome__navigate", tool_input = { url = "https://claude.ai/new" } }
+
+[[case]]
+name = "cargo-example-with-two-packages"
+rule = "cargo-example-multi-package-reminder"
+expect = "context"
+command = "cargo build -q --release -p host --example probe -p eval"
+
+[[case]]
+name = "cargo-example-one-package"
+rule = "cargo-example-multi-package-reminder"
+expect = "quiet"
+command = "cargo build --release -p host --example probe"
+
+[[case]]
+name = "cargo-two-packages-no-example"
+rule = "cargo-example-multi-package-reminder"
+expect = "quiet"
+command = "cargo build --release -p host -p eval"
+
+[[case]]
+name = "cargo-shared-target-dir"
+rule = "cargo-shared-target-dir-reminder"
+expect = "context"
+command = "cd ../wt && CARGO_TARGET_DIR=/c/repo/target cargo build --release -p host"
+
+[[case]]
+name = "cargo-own-target-dir-unset"
+rule = "cargo-shared-target-dir-reminder"
+expect = "quiet"
+command = "cargo build --release -p host"
+
+[[case]]
+name = "untested-choice-note"
+rule = "untested-choice-reminder"
+expect = "context"
+input = { tool_name = "Bash", tool_input = { command = 'ysidepaney post note "C:/x/notes/plan.md" --title "作り方の案"' } }
+
+[[case]]
+name = "untested-choice-image"
+rule = "untested-choice-reminder"
+expect = "quiet"
+input = { tool_name = "Bash", tool_input = { command = 'ysidepaney post image "C:/x/a.png" --title "a"' } }
+
+[[case]]
+name = "untested-weakness-appended"
+rule = "untested-weakness-reminder"
+expect = "context"
+input = { tool_name = "Bash", tool_input = { command = "cat >> notes/plan.md <<'EOF'\n- 弱い点: 3 列だと窮屈\nEOF" } }
+
+[[case]]
+name = "untested-weakness-edit"
+rule = "untested-weakness-reminder"
+expect = "context"
+input = { tool_name = "Edit", tool_input = { file_path = "C:/x/plan.md", old_string = "a", new_string = "- 弱点: 遅い" } }
+
+[[case]]
+name = "untested-weakness-plain-write"
+rule = "untested-weakness-reminder"
+expect = "quiet"
+input = { tool_name = "Write", tool_input = { file_path = "C:/x/a.md", content = "良い点だけを書いた文" } }
+
+[[case]]
+name = "piped-git-add-then-commit"
+rule = "piped-git-add-commit-guard"
+expect = "deny"
+input = { tool_name = "Bash", session_id = "s", tool_input = { command = 'git add a.ts b.ts 2>&1 | grep -v "LF will be" ; git commit -q -m "x"' } }
+
+[[case]]
+name = "git-add-and-commit"
+rule = "piped-git-add-commit-guard"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "s", tool_input = { command = 'git add a.ts b.ts && git commit -q -m "x" && git log --oneline -1 | head -1' } }
+
+[[case]]
+name = "commit-with-pathspec"
+rule = "commit-pathspec-guard"
+expect = "deny"
+input = { tool_name = "Bash", session_id = "s", tool_input = { command = 'git commit -q -m "x" -- docs/a.md' } }
+
+[[case]]
+name = "commit-with-pathspec-and-dir"
+rule = "commit-pathspec-guard"
+expect = "deny"
+input = { tool_name = "PowerShell", session_id = "s", tool_input = { command = 'git -C repo commit -m "x" -- a.md b.md' } }
+
+[[case]]
+name = "amend-without-reading-head"
+rule = "amend-head-own-guard"
+expect = "deny"
+input = { tool_name = "Bash", session_id = "amend1", tool_input = { command = 'git add a.md && git commit -q --amend -m "x"' } }
+
+[[case]]
+name = "amend-no-edit-in-another-folder"
+rule = "amend-head-own-guard"
+expect = "deny"
+input = { tool_name = "PowerShell", session_id = "amend2", tool_input = { command = 'git -C repo commit --amend --no-edit' } }
+
+[[case]]
+name = "amend-after-reading-head"
+rule = "amend-head-own-guard"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "amend3", tool_input = { command = '[ "$(git rev-parse HEAD)" = "$(git rev-parse 4bd587d8)" ] && git commit -q --amend -m "x"' } }
+
+[[case]]
+name = "commit-without-amend"
+rule = "amend-head-own-guard"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "amend4", tool_input = { command = 'git commit -q -m "x" && git log --oneline -1' } }
+
+[[case]]
+name = "amend-of-another-command"
+rule = "amend-head-own-guard"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "amend5", tool_input = { command = 'git commit -q -m "x"; grep -n -- --amend notes.md' } }
+
+[[case]]
+name = "commit-without-pathspec"
+rule = "commit-pathspec-guard"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "s", tool_input = { command = 'git add a.md && git commit -q -m "x"' } }
+
+[[case]]
+name = "pathspec-on-another-command"
+rule = "commit-pathspec-guard"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "s", tool_input = { command = 'git commit -q -m "x" && git diff -- a.md' } }
+
+[[case]]
+name = "scoop-config-listing"
+rule = "scoop-config-secret-guard"
+expect = "deny"
+input = { tool_name = "PowerShell", session_id = "s", tool_input = { command = 'scoop config 2>&1 | Out-String' } }
+
+[[case]]
+name = "scoop-config-token"
+rule = "scoop-config-secret-guard"
+expect = "deny"
+input = { tool_name = "Bash", session_id = "s", tool_input = { command = 'scoop config gh_token' } }
+
+[[case]]
+name = "scoop-config-one-item"
+rule = "scoop-config-secret-guard"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "s", tool_input = { command = 'scoop config aria2-enabled' } }
+
+[[case]]
+name = "piped-git-add-alone"
+rule = "piped-git-add-commit-guard"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "s", tool_input = { command = 'git add -n . | head' } }
+
+[[case]]
+name = "dotnet-slash-p"
+rule = "dotnet-slash-switch-guard"
+expect = "deny"
+command = "cd src && dotnet publish -c Release -r win-x64 /p:PublishSingleFile=true"
+
+[[case]]
+name = "dotnet-dash-p"
+rule = "dotnet-slash-switch-guard"
+expect = "quiet"
+command = "dotnet publish -c Release -r win-x64 -p:PublishSingleFile=true -o /c/out"
+
+[[case]]
+name = "dotnet-slash-p-no-pathconv"
+rule = "dotnet-slash-switch-guard"
+expect = "quiet"
+command = "MSYS_NO_PATHCONV=1 dotnet build /p:Foo=1"
+
+[[case]]
+name = "dotnet-path-arg"
+rule = "dotnet-slash-switch-guard"
+expect = "quiet"
+command = "dotnet build /c/Main/Project/x/x.csproj"
+
+[[case]]
+name = "dotnet-named-in-a-message"
+rule = "dotnet-slash-switch-guard"
+expect = "quiet"
+command = 'git commit -m "stop dotnet runs that pass a /x: switch"'
+
+[[case]]
+name = "ahk-edit"
+rule = "ahk-reload-reminder"
+expect = "context"
+input = { tool_name = "Edit", tool_input = { file_path = 'C:\Main\Project\dotfiles\autohotkey\shortcuts.ahk' } }
+
+[[case]]
+name = "ahk-write-slashes"
+rule = "ahk-reload-reminder"
+expect = "context"
+input = { tool_name = "Write", tool_input = { file_path = 'C:/Main/Project/dotfiles/autohotkey/discord.ahk' } }
+
+[[case]]
+name = "ahk-outside-the-folder"
+rule = "ahk-reload-reminder"
+expect = "quiet"
+input = { tool_name = "Write", tool_input = { file_path = 'C:\Users\someone\AppData\Local\Temp\test.ahk' } }
+
+[[case]]
+name = "ahk-read"
+rule = "ahk-reload-reminder"
+expect = "quiet"
+input = { tool_name = "Read", tool_input = { file_path = 'C:\Main\Project\dotfiles\autohotkey\shortcuts.ahk' } }
+
+[[case]]
+name = "game-list-plain-compare"
+rule = "game-list-final-path-reminder"
+expect = "context"
+input = { tool_name = "Edit", tool_input = { file_path = 'a.ahk', new_string = 'loop reg "HKCU\System\GameConfigStore\Children", "K"' } }
+
+[[case]]
+name = "game-list-write-plain-compare"
+rule = "game-list-final-path-reminder"
+expect = "context"
+input = { tool_name = "Write", tool_input = { file_path = 'game.rs', content = 'const KEY: &str = r"System\GameConfigStore\Children";' } }
+
+[[case]]
+name = "game-list-resolved"
+rule = "game-list-final-path-reminder"
+expect = "quiet"
+input = { tool_name = "Edit", tool_input = { file_path = 'game.rs', new_string = 'read GameConfigStore, then final_path(path) via GetFinalPathNameByHandleW' } }
+
+[[case]]
+name = "no-game-list"
+rule = "game-list-final-path-reminder"
+expect = "quiet"
+input = { tool_name = "Edit", tool_input = { file_path = 'a.rs', new_string = 'let x = 1;' } }
+
+[[case]]
+name = "ui-lead-added"
+rule = "ui-secondary-text-reminder"
+expect = "context"
+input = { tool_name = "Edit", tool_input = { file_path = 'src/admin-text.ts', new_string = '  lead: "日時は日本時間で入力してください。",' } }
+
+[[case]]
+name = "ui-notes-in-write"
+rule = "ui-secondary-text-reminder"
+expect = "context"
+input = { tool_name = "Write", tool_input = { file_path = 'src/text.ts', content = "export const T = {\n  notes: { a: \"x\" },\n}" } }
+
+[[case]]
+name = "ui-no-secondary-text"
+rule = "ui-secondary-text-reminder"
+expect = "quiet"
+input = { tool_name = "Edit", tool_input = { file_path = 'src/text.ts', new_string = '  title: "日時の設定",' } }
+
+[[case]]
+name = "vitest-filter-exec"
+rule = "vitest-in-package-reminder"
+expect = "context"
+input = { tool_name = "Bash", tool_input = { command = 'pnpm --filter @scope/ui-react exec vitest run 2>&1 | tail' } }
+
+[[case]]
+name = "vitest-from-root"
+rule = "vitest-in-package-reminder"
+expect = "quiet"
+input = { tool_name = "Bash", tool_input = { command = 'pnpm exec vitest run packages/ui-react' } }
+
+[[case]]
+name = "filter-build-not-vitest"
+rule = "vitest-in-package-reminder"
+expect = "quiet"
+input = { tool_name = "Bash", tool_input = { command = 'pnpm --filter @scope/page-png run build && pnpm exec vitest run' } }
+
+[[case]]
+name = "discord-preview-run"
+rule = "discord-preview-japanese-check"
+expect = "context"
+input = { tool_name = "Bash", tool_input = { command = 'python -E -P -B -u /c/Main/Project/app/.claude/skills/discord-preview/scripts/preview.py --serve --out o --msg a.md' } }
+
+[[case]]
+name = "discord-preview-windows-path"
+rule = "discord-preview-japanese-check"
+expect = "context"
+input = { tool_name = "PowerShell", tool_input = { command = 'python C:\Main\Project\app\.claude\skills\discord-preview\scripts\preview.py --out o --msg a.md' } }
+
+[[case]]
+name = "other-python-script"
+rule = "discord-preview-japanese-check"
+expect = "quiet"
+input = { tool_name = "Bash", tool_input = { command = 'python scripts/preview_build.py --out o' } }
+
+[[case]]
+name = "discord-preview-path-in-git"
+rule = "discord-preview-japanese-check"
+expect = "quiet"
+input = { tool_name = "Bash", tool_input = { command = 'git stage-own-edit stage .claude/skills/discord-preview/scripts/preview.py' } }
+
+[[case]]
+name = "discord-preview-without-serve"
+rule = "discord-preview-serve-guard"
+expect = "deny"
+input = { tool_name = "Bash", tool_input = { command = 'python /c/Main/Project/app/.claude/skills/discord-preview/scripts/preview.py --out o --channel "#c" --msg a.md' } }
+
+[[case]]
+name = "discord-preview-with-serve"
+rule = "discord-preview-serve-guard"
+expect = "quiet"
+input = { tool_name = "Bash", tool_input = { command = 'python /c/Main/Project/app/.claude/skills/discord-preview/scripts/preview.py --serve --out o --msg a.md' } }
+
+[[case]]
+name = "nvidia-smi-query-bash"
+rule = "nvidia-smi-shared-memory-note"
+expect = "context"
+input = { tool_name = "Bash", tool_input = { command = 'tail -3 run.log; nvidia-smi --query-gpu=memory.used,utilization.gpu --format=csv,noheader' } }
+
+[[case]]
+name = "nvidia-smi-bare-powershell"
+rule = "nvidia-smi-shared-memory-note"
+expect = "context"
+input = { tool_name = "PowerShell", tool_input = { command = 'nvidia-smi' } }
+
+[[case]]
+name = "nvidia-smi-in-path-name"
+rule = "nvidia-smi-shared-memory-note"
+expect = "quiet"
+input = { tool_name = "Bash", tool_input = { command = 'cat notes/nvidia-smi-output.txt' } }
+
+[[case]]
+name = "nvidia-smi-in-commit-message"
+rule = "nvidia-smi-shared-memory-note"
+expect = "quiet"
+input = { tool_name = "Bash", tool_input = { command = 'cd /c/repo && git -C . commit -q -m "feat: note when nvidia-smi is run that it shows only dedicated VRAM"' } }
+
+[[case]]
+name = "gpu-counter-only"
+rule = "nvidia-smi-shared-memory-note"
+expect = "quiet"
+input = { tool_name = "PowerShell", tool_input = { command = "Get-Counter '\\GPU Process Memory(*)\\Shared Usage'" } }
+
+[[case]]
+name = "agent-ui-reuse-missing"
+rule = "agent-ui-reuse-reminder"
+expect = "deny"
+input = { tool_name = "Agent", session_id = "ui", tool_input = { prompt = "管理画面に公開時刻のカードを実装する" } }
+
+[[case]]
+name = "agent-ui-reuse-written"
+rule = "agent-ui-reuse-reminder"
+expect = "quiet"
+input = { tool_name = "Agent", session_id = "ui2", tool_input = { prompt = "管理画面に公開時刻のカードを実装する。同じ種類の値は既存の部品・format 関数を使う" } }
+
+[[case]]
+name = "agent-ui-reuse-search-only"
+rule = "agent-ui-reuse-reminder"
+expect = "quiet"
+input = { tool_name = "Agent", session_id = "ui3", tool_input = { prompt = "管理画面の文言がどこで定義されているか探して報告する" } }
+
+[[case]]
+name = "agent-ui-design-missing"
+rule = "agent-ui-design-reminder"
+expect = "deny"
+input = { tool_name = "Agent", session_id = "uid1", tool_input = { prompt = "配信の操作画面に抽選の対象の変更を実装する" } }
+
+[[case]]
+name = "agent-ui-design-written"
+rule = "agent-ui-design-reminder"
+expect = "quiet"
+input = { tool_name = "Agent", session_id = "uid2", tool_input = { prompt = "配信の操作画面に抽選の対象の変更を実装する。~/.claude/docs/ui-design.md を読んでから作る" } }
+
+[[case]]
+name = "agent-ui-design-search-only"
+rule = "agent-ui-design-reminder"
+expect = "quiet"
+input = { tool_name = "Agent", session_id = "uid3", tool_input = { prompt = "管理画面の文言がどこで定義されているか探して報告する" } }
+
+[[case]]
+name = "agent-ui-design-read-only-review"
+rule = "agent-ui-design-reminder"
+expect = "quiet"
+input = { tool_name = "Agent", session_id = "uid4", tool_input = { prompt = "画面の文言の点検を頼む。ファイルは編集しない(読むだけ)。結果を直す状態の文も見る" } }
+
+[[case]]
+name = "agent-ui-reuse-read-only-review"
+rule = "agent-ui-reuse-reminder"
+expect = "quiet"
+input = { tool_name = "Agent", session_id = "uru9", tool_input = { prompt = "画面の文言の点検を頼む。ファイルは編集しない(読むだけ)。結果を直す状態の文も見る" } }
+
+[[case]]
+name = "agent-ui-reuse-findings-only"
+rule = "agent-ui-reuse-reminder"
+expect = "quiet"
+input = { tool_name = "Agent", session_id = "uru10", tool_input = { prompt = "配信の画面に映すスライドをレビューする。コードやファイルは直さず、指摘だけを出す。直す案も書く" } }
+
+[[case]]
+name = "agent-ui-reuse-browser-settings-review"
+rule = "agent-ui-reuse-reminder"
+expect = "quiet"
+input = { tool_name = "Agent", session_id = "uru11", tool_input = { prompt = "サービスの設定の画面を読んで、直すべき所の一覧を作る。設定は一切変えない" } }
+
+[[case]]
+name = "agent-ui-design-browser-settings-review"
+rule = "agent-ui-design-reminder"
+expect = "quiet"
+input = { tool_name = "Agent", session_id = "uid6", tool_input = { prompt = "サービスの設定の画面を読んで、直すべき所の一覧を作る。書き込みにあたる操作はしない" } }
+
+[[case]]
+name = "agent-ui-design-findings-only"
+rule = "agent-ui-design-reminder"
+expect = "quiet"
+input = { tool_name = "Agent", session_id = "uid5", tool_input = { prompt = "配信の画面に映すスライドをレビューする。コードやファイルは直さず、指摘だけを出す。直す案も書く" } }
+
+[[case]]
+name = "agent-survey-ja"
+rule = "agent-survey-intent-reminder"
+expect = "deny"
+input = { tool_name = "Agent", session_id = "sv1", tool_input = { prompt = "大会サイトでスタッフを載せている例を 15 件集めて報告する" } }
+
+[[case]]
+name = "agent-survey-en"
+rule = "agent-survey-intent-reminder"
+expect = "deny"
+input = { tool_name = "Agent", session_id = "sv2", tool_input = { prompt = "Research task: survey about 20 tournament sites" } }
+
+[[case]]
+name = "agent-survey-not-a-survey"
+rule = "agent-survey-intent-reminder"
+expect = "quiet"
+input = { tool_name = "Agent", session_id = "sv3", tool_input = { prompt = "Add the page head plugin to the kit and adopt it in the app" } }
+
+[[case]]
+name = "agent-workdir-missing"
+rule = "agent-workdir-reminder"
+expect = "deny"
+input = { tool_name = "Agent", session_id = "wd1", tool_input = { prompt = "結果を C:/tmp/scratchpad/review.md に書く。" } }
+
+[[case]]
+name = "agent-workdir-given"
+rule = "agent-workdir-reminder"
+expect = "quiet"
+input = { tool_name = "Agent", session_id = "wd2", tool_input = { prompt = "作業フォルダは C:/tmp/scratchpad/review/report/ とし、結果を review.md に書く。" } }
+
+[[case]]
+name = "agent-workdir-no-scratchpad"
+rule = "agent-workdir-reminder"
+expect = "quiet"
+input = { tool_name = "Agent", session_id = "wd3", tool_input = { prompt = "Find where the login handler is defined." } }
+
+[[case]]
+name = "agent-report-missing"
+rule = "agent-report-on-finish"
+expect = "deny"
+input = { tool_name = "Agent", session_id = "rf1", tool_input = { prompt = "テストを流して、通ったら commit する。" } }
+
+[[case]]
+name = "agent-report-given"
+rule = "agent-report-on-finish"
+expect = "quiet"
+input = { tool_name = "Agent", session_id = "rf2", tool_input = { prompt = "テストを流して commit する。終わったら、結果を必ず返す。" } }
+
+[[case]]
+name = "agent-report-given-english"
+rule = "agent-report-on-finish"
+expect = "quiet"
+input = { tool_name = "Agent", session_id = "rf3", tool_input = { prompt = "Run the tests and report back with the failures." } }
+
+[[case]]
+name = "agent-report-fetch-only-agent"
+rule = "agent-report-on-finish"
+expect = "quiet"
+input = { tool_name = "Agent", session_id = "rf4", tool_input = { subagent_type = "web-fetch", prompt = "Read https://example.com/docs and quote the rate limit." } }
+
+[[case]]
+name = "agent-report-given-english-return"
+rule = "agent-report-on-finish"
+expect = "quiet"
+input = { tool_name = "Agent", session_id = "rf5", tool_input = { prompt = "Run the build, wait for it, and return the full results before stopping." } }
+
+[[case]]
+name = "agent-report-missing-other-agent"
+rule = "agent-report-on-finish"
+expect = "deny"
+input = { tool_name = "Agent", session_id = "rf6", tool_input = { subagent_type = "implementer", prompt = "Fix the bug and run the tests." } }
+
+[[case]]
+name = "agent-report-missing-explore"
+rule = "agent-report-on-finish"
+expect = "deny"
+input = { tool_name = "Agent", session_id = "rf7", tool_input = { subagent_type = "Explore", prompt = "Find where the config is loaded." } }
+
+[[case]]
+name = "agent-report-file-asked"
+rule = "agent-report-file"
+expect = "deny"
+input = { tool_name = "Agent", session_id = "arf1", tool_input = { prompt = "訳を点検する。報告ファイル: scratchpad/report.md。終わったら結果を返す。" } }
+
+[[case]]
+name = "agent-report-file-english"
+rule = "agent-report-file"
+expect = "deny"
+input = { tool_name = "Agent", session_id = "arf2", tool_input = { prompt = "Review the diff and write a Report File to the scratchpad. Report back when done." } }
+
+[[case]]
+name = "discord-preview-wait-check"
+rule = "discord-preview-serve-guard"
+expect = "quiet"
+input = { tool_name = "Bash", tool_input = { command = 'python -E -B /c/Users/x/.claude/skills/discord-preview/scripts/preview.py --wait-check' } }
+
+[[case]]
+name = "agent-report-in-reply"
+rule = "agent-report-file"
+expect = "quiet"
+input = { tool_name = "Agent", session_id = "arf3", tool_input = { prompt = "訳を点検する。報告は返信の本文で返す。終わったら結果を返す。" } }
+
+[[case]]
+name = "ui-design-edit-first"
+rule = "ui-design-edit-reminder"
+expect = "deny"
+input = { tool_name = "Edit", session_id = "uie1", tool_input = { file_path = "C:/repo/src/pages/admin-page.tsx" } }
+
+[[case]]
+name = "ui-design-edit-test-file"
+rule = "ui-design-edit-reminder"
+expect = "quiet"
+input = { tool_name = "Edit", session_id = "uie2", tool_input = { file_path = "C:/repo/src/pages/admin-page.test.tsx" } }
+
+[[case]]
+name = "ui-design-edit-ts-file"
+rule = "ui-design-edit-reminder"
+expect = "quiet"
+input = { tool_name = "Write", session_id = "uie3", tool_input = { file_path = "C:/repo/lib/roulette/draw.ts" } }
+
+[[case]]
+name = "choice-label-then-question"
+rule = "choice-label-question-reminder"
+expect = "context"
+input = { hook_event_name = "UserPromptSubmit", session_id = "clq1", prompt = "N1 これは読み込みだけでなく保存の方法も変えるということか" }
+
+[[case]]
+name = "choice-label-then-question-mark"
+rule = "choice-label-question-reminder"
+expect = "context"
+input = { hook_event_name = "UserPromptSubmit", session_id = "clq2", prompt = "A2 にすると費用はどれくらい?" }
+
+[[case]]
+name = "choice-question-then-label-line"
+rule = "choice-label-question-reminder"
+expect = "quiet"
+input = { hook_event_name = "UserPromptSubmit", session_id = "clq5", prompt = "同じ見え方にできないのはなぜか?\nY1 Z1" }
+
+[[case]]
+name = "choice-label-line-then-question-line"
+rule = "choice-label-question-reminder"
+expect = "quiet"
+input = { hook_event_name = "UserPromptSubmit", session_id = "clq6", prompt = "A1\nB\nところで費用はどれくらいか" }
+
+[[case]]
+name = "repeat-slip-without-meta-update"
+rule = "repeat-slip-meta-update-guard"
+expect = "block"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "想定外(ユーザー): 手間を確かめずに書いた。同じ型の 2 回目。直しの案を置き場に追記した。" }
+
+[[case]]
+name = "repeat-slip-after-a-fix"
+rule = "repeat-slip-meta-update-guard"
+expect = "block"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "入力待ちで止まった。直した仕組みの後の同じ型の失敗(3 回目)。" }
+
+[[case]]
+name = "repeat-slip-with-meta-update"
+rule = "repeat-slip-meta-update-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "同じ型の 2 回目なので、meta-update を起動して案を note に置いた。" }
+
+[[case]]
+name = "repeat-slip-plain-reply"
+rule = "repeat-slip-meta-update-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "テストは 34 件通過。2 回目の描画でも罫線の位置は同じ。" }
+
+[[case]]
+name = "label-series-lone-and-carried-on"
+rule = "label-series-guard"
+expect = "block"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "次にすること:\n- F1 測る道具を作る\n- A2 作り直す" }
+
+[[case]]
+name = "label-series-from-one"
+rule = "label-series-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "D: どれにするか\n- D1 作る\n- D2 作り直す\n- D3 止める" }
+
+[[case]]
+name = "report-table-without-conclusion"
+rule = "report-conclusion-first-guard"
+expect = "block"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "結果がそろった。\n\n| 組み合わせ | 一致 |\n|---|---|\n| 今 | 75.9% |\n| 作り直し | 76.3% |" }
+
+[[case]]
+name = "report-table-with-conclusion"
+rule = "report-conclusion-first-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "**結論**: 作り直しは効かなかった。100 行打っても変わる行は 1 行未満。\n\n| 組み合わせ | 一致 |\n|---|---|\n| 今 | 75.9% |" }
+
+[[case]]
+name = "report-table-without-percent"
+rule = "report-conclusion-first-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "| 項目 | 状態 |\n|---|---|\n| テスト | 通過 |" }
+
+[[case]]
+name = "heavy-job-train-script"
+rule = "heavy-job-share-reminder"
+expect = "context"
+command = '''python -u train.py --lr 5e-6 --epochs 1'''
+
+[[case]]
+name = "heavy-job-cuda-torch"
+rule = "heavy-job-share-reminder"
+expect = "context"
+input = { hook_event_name = "PreToolUse", session_id = "heavy-job-2", tool_name = "Bash", tool_input = { command = "uv pip install torch --index-url https://download.pytorch.org/whl/cu128" } }
+
+[[case]]
+name = "heavy-job-plain-python"
+rule = "heavy-job-share-reminder"
+expect = "quiet"
+command = '''python make_pairs.py --cases a.jsonl --out b.jsonl'''
+
+[[case]]
+name = "choice-labels-only"
+rule = "choice-label-question-reminder"
+expect = "quiet"
+input = { hook_event_name = "UserPromptSubmit", session_id = "clq3", prompt = "M1\nA\nL1\nK1" }
+
+[[case]]
+name = "question-without-label"
+rule = "choice-label-question-reminder"
+expect = "quiet"
+input = { hook_event_name = "UserPromptSubmit", session_id = "clq4", prompt = "C1によるデメリットは他にないのか" }
+
+[[case]]
+name = "gamedata-edit"
+rule = "gamedata-entry-images-reminder"
+expect = "context"
+input = { tool_name = "Edit", tool_input = { file_path = 'C:\Main\Project\kit\packages\os-gamedata\src\awakenings.ts' } }
+
+[[case]]
+name = "gamedata-write-slashes"
+rule = "gamedata-entry-images-reminder"
+expect = "context"
+input = { tool_name = "Write", tool_input = { file_path = 'C:/repo/packages/os-gamedata/src/characters.ts' } }
+
+[[case]]
+name = "gamedata-other-package"
+rule = "gamedata-entry-images-reminder"
+expect = "quiet"
+input = { tool_name = "Edit", tool_input = { file_path = 'C:\Main\Project\kit\packages\os-tourney-core\src\index.ts' } }
+
+[[case]]
+name = "gamedata-read"
+rule = "gamedata-entry-images-reminder"
+expect = "quiet"
+input = { tool_name = "Read", tool_input = { file_path = 'C:\Main\Project\kit\packages\os-gamedata\src\awakenings.ts' } }
+
+[[case]]
+name = "darkgray-fg-edit"
+rule = "faint-text-darkgray-reminder"
+expect = "context"
+input = { tool_name = "Edit", tool_input = { file_path = "src/ui.rs", old_string = "x", new_string = "let dim = Style::default().fg(Color::DarkGray);" } }
+
+[[case]]
+name = "sgr-90-write"
+rule = "faint-text-darkgray-reminder"
+expect = "context"
+input = { tool_name = "Write", tool_input = { file_path = "a.sh", content = "printf '\\e[90m%s\\e[0m' \"$hint\"" } }
+
+[[case]]
+name = "darkgray-bg"
+rule = "faint-text-darkgray-reminder"
+expect = "quiet"
+input = { tool_name = "Edit", tool_input = { file_path = "src/ui.rs", old_string = "x", new_string = "(Color::White, Color::DarkGray)" } }
+
+[[case]]
+name = "gray-fg"
+rule = "faint-text-darkgray-reminder"
+expect = "quiet"
+input = { tool_name = "Edit", tool_input = { file_path = "src/ui.rs", old_string = "x", new_string = "Style::default().fg(Color::Gray)" } }
+
+[[case]]
+name = "focus-event-handled"
+rule = "focus-events-request-reminder"
+expect = "context"
+input = { tool_name = "Edit", tool_input = { file_path = "src/ui.rs", old_string = "x", new_string = "Event::FocusGained => self.focused = true," } }
+
+[[case]]
+name = "focus-events-requested"
+rule = "focus-events-request-reminder"
+expect = "quiet"
+input = { tool_name = "Edit", tool_input = { file_path = "src/ui.rs", old_string = "x", new_string = "execute!(out, EnableFocusChange)?; // FocusGained/FocusLost follow" } }
+
+[[case]]
+name = "no-focus-events"
+rule = "focus-events-request-reminder"
+expect = "quiet"
+input = { tool_name = "Edit", tool_input = { file_path = "src/ui.rs", old_string = "x", new_string = "Event::Key(k) => self.on_key(k)," } }
+
+[[case]]
+name = "long-job-python-scratchpad"
+rule = "long-job-method-first"
+expect = "deny"
+input = { tool_name = "Bash", tool_input = { command = "SP='/tmp/claude/scratchpad'; python -E -P -B \"$SP/scan.py\" out.json", run_in_background = true } }
+
+# Second match in the runner's session: once_per = "session" only adds the note.
+[[case]]
+name = "long-job-powershell-tool"
+rule = "long-job-method-first"
+expect = "context"
+input = { tool_name = "PowerShell", tool_input = { command = "pwsh -File C:/tmp/scratchpad/job.ps1", run_in_background = true } }
+
+[[case]]
+name = "long-job-foreground"
+rule = "long-job-method-first"
+expect = "quiet"
+input = { tool_name = "Bash", tool_input = { command = "python /tmp/scratchpad/scan.py", run_in_background = false } }
+
+[[case]]
+name = "long-job-repo-test"
+rule = "long-job-method-first"
+expect = "quiet"
+input = { tool_name = "Bash", tool_input = { command = "pnpm run test", run_in_background = true } }
+
+[[case]]
+name = "long-job-scratchpad-no-script"
+rule = "long-job-method-first"
+expect = "quiet"
+input = { tool_name = "Bash", tool_input = { command = "ls /tmp/scratchpad/out", run_in_background = true } }
+
+[[case]]
+name = "background-long-watch-job"
+rule = "background-long-watch"
+expect = "context"
+input = { hook_event_name = "PostToolUse", tool_name = "Bash", session_id = "blw1", tool_input = { command = "python relay.py channels.json", run_in_background = true } }
+
+[[case]]
+name = "commit-meta-inbox"
+rule = "commit-meta-inbox-reminder"
+expect = "context"
+input = { hook_event_name = "PostToolUse", tool_name = "Bash", session_id = "cmi1", tool_input = { command = "cd repo && git stage-own-edit stage --max 4 a.md && git commit -q -m \"docs: x\"" } }
+
+[[case]]
+name = "commit-meta-inbox-with-a-directory"
+rule = "commit-meta-inbox-reminder"
+expect = "context"
+input = { hook_event_name = "PostToolUse", tool_name = "Bash", session_id = "cmi2", tool_input = { command = "git -C repo commit -m x" } }
+
+[[case]]
+name = "commit-meta-inbox-other-commands"
+rule = "commit-meta-inbox-reminder"
+expect = "quiet"
+input = { hook_event_name = "PostToolUse", tool_name = "Bash", session_id = "cmi3", tool_input = { command = "git-commit-info; git log -n 1; git commit-graph verify; echo git committed" } }
+
+[[case]]
+name = "background-long-watch-foreground"
+rule = "background-long-watch"
+expect = "quiet"
+input = { hook_event_name = "PostToolUse", tool_name = "Bash", session_id = "blw2", tool_input = { command = "python relay.py channels.json" } }
+
+[[case]]
+name = "background-long-watch-the-watcher"
+rule = "background-long-watch"
+expect = "quiet"
+input = { hook_event_name = "PostToolUse", tool_name = "Bash", session_id = "blw3", tool_input = { command = "WATCH_RUN_POLL=5 WATCH_RUN_LONG_MINUTES=3 watch-run '/tmp/t/x.output' 30 '^\\[exited with code'", run_in_background = true } }
+
+[[case]]
+name = "background-long-watch-dev-server"
+rule = "background-long-watch"
+expect = "quiet"
+input = { hook_event_name = "PostToolUse", tool_name = "PowerShell", session_id = "blw4", tool_input = { command = "Set-Location C:\\app; pnpm exec vite --port 5231 --strictPort", run_in_background = true } }
+
+[[case]]
+name = "background-long-watch-preview-serve"
+rule = "background-long-watch"
+expect = "quiet"
+input = { hook_event_name = "PostToolUse", tool_name = "Bash", session_id = "blw5", tool_input = { command = "python preview.py --serve --no-open --out x", run_in_background = true } }
+
+[[case]]
+name = "foreground-long-timeout-five-minutes"
+rule = "foreground-long-timeout"
+expect = "deny"
+input = { tool_name = "Bash", session_id = "flt1", tool_input = { command = "pnpm test", timeout = 300000 } }
+
+[[case]]
+name = "foreground-long-timeout-two-minutes"
+rule = "foreground-long-timeout"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "flt2", tool_input = { command = "pnpm test", timeout = 120000 } }
+
+[[case]]
+name = "foreground-long-timeout-background"
+rule = "foreground-long-timeout"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "flt3", tool_input = { command = "pnpm test", timeout = 600000, run_in_background = true } }
+
+[[case]]
+name = "foreground-took-long-four-minutes"
+rule = "foreground-took-long"
+expect = "context"
+input = { hook_event_name = "PostToolUse", tool_name = "Bash", session_id = "ftl1", duration_ms = 240512, tool_input = { command = "python scan.py" } }
+
+[[case]]
+name = "foreground-took-long-one-minute"
+rule = "foreground-took-long"
+expect = "quiet"
+input = { hook_event_name = "PostToolUse", tool_name = "Bash", session_id = "ftl2", duration_ms = 61000, tool_input = { command = "python scan.py" } }
+
+[[case]]
+name = "foreground-took-long-background-launch"
+rule = "foreground-took-long"
+expect = "quiet"
+input = { hook_event_name = "PostToolUse", tool_name = "Bash", session_id = "ftl3", duration_ms = 250000, tool_input = { command = "python scan.py", run_in_background = true } }
+
+[[case]]
+name = "ui-text-ja-space-jsx"
+rule = "ui-text-ja-ascii-space-reminder"
+expect = "context"
+input = { tool_name = "Write", tool_input = { file_path = "C:/x/src/pages/top.tsx", content = '<p className="mt-2">Twitch で配信</p>' } }
+
+[[case]]
+name = "ui-text-ja-space-string"
+rule = "ui-text-ja-ascii-space-reminder"
+expect = "context"
+input = { tool_name = "Edit", tool_input = { file_path = "C:/x/a.tsx", old_string = "a", new_string = 'const LABEL = "BAN ピック"' } }
+
+[[case]]
+name = "ui-text-ja-space-none"
+rule = "ui-text-ja-ascii-space-reminder"
+expect = "quiet"
+input = { tool_name = "Write", tool_input = { file_path = "C:/x/a.tsx", content = '<p>Twitchで配信</p>' } }
+
+[[case]]
+name = "ui-text-ja-space-comment"
+rule = "ui-text-ja-ascii-space-reminder"
+expect = "quiet"
+input = { tool_name = "Write", tool_input = { file_path = "C:/x/a.tsx", content = '// the "申請中" though: kept' } }
+
+[[case]]
+name = "ui-text-ja-space-markdown"
+rule = "ui-text-ja-ascii-space-reminder"
+expect = "quiet"
+input = { tool_name = "Write", tool_input = { file_path = "C:\\x\\docs\\notes.md", content = '<p className="mt-2">Twitch で配信</p>' } }
+
+[[case]]
+name = "ui-text-ja-space-temporary-folder"
+rule = "ui-text-ja-ascii-space-reminder"
+expect = "quiet"
+input = { tool_name = "Edit", tool_input = { file_path = "C:\\Users\\u\\AppData\\Local\\Temp\\s\\scratchpad\\check.py", old_string = "a", new_string = 'print("BAN ピック")' } }
+
+[[case]]
+name = "ui-text-ja-space-no-path"
+rule = "ui-text-ja-ascii-space-reminder"
+expect = "context"
+input = { tool_name = "Write", tool_input = { content = '<p className="mt-2">Twitch で配信</p>' } }
+
+[[case]]
+name = "ui-text-ja-space-plain-prose"
+rule = "ui-text-ja-ascii-space-reminder"
+expect = "quiet"
+input = { tool_name = "Write", tool_input = { file_path = "C:/x/notes.md", content = 'Twitch で配信する' } }
+
+[[case]]
+name = "ui-literal-narabu-jsx"
+rule = "ui-text-literal-reading-reminder"
+expect = "context"
+input = { tool_name = "Write", tool_input = { file_path = "C:/x/a.tsx", content = '<p>A・B・Cが2勝で並んだとき</p>' } }
+
+[[case]]
+name = "ui-literal-chokusetsu-string"
+rule = "ui-text-literal-reading-reminder"
+expect = "context"
+input = { tool_name = "Edit", tool_input = { file_path = "C:/x/a.tsx", old_string = "a", new_string = '"直接対決の勝利数"' } }
+
+[[case]]
+name = "ui-literal-narabe-quiet"
+rule = "ui-text-literal-reading-reminder"
+expect = "quiet"
+input = { tool_name = "Write", tool_input = { file_path = "C:/x/a.tsx", content = '<p>カードを横に並べる</p>' } }
+
+[[case]]
+name = "ui-literal-comment-quiet"
+rule = "ui-text-literal-reading-reminder"
+expect = "quiet"
+input = { tool_name = "Write", tool_input = { file_path = "C:/x/a.tsx", content = '// the teams level on wins (並ぶ) are compared' } }
+
+[[case]]
+name = "compare-switch-url-reader"
+rule = "compare-switch-in-place-reminder"
+expect = "context"
+input = { tool_name = "Edit", tool_input = { file_path = "C:/x/a.tsx", old_string = "a", new_string = 'const way = new URLSearchParams(window.location.search).get("look")' } }
+
+[[case]]
+name = "compare-switch-search-params"
+rule = "compare-switch-in-place-reminder"
+expect = "context"
+input = { tool_name = "Write", tool_input = { file_path = "C:/x/a.ts", content = 'const v = url.searchParams.get("v")' } }
+
+[[case]]
+name = "compare-switch-none"
+rule = "compare-switch-in-place-reminder"
+expect = "quiet"
+input = { tool_name = "Write", tool_input = { file_path = "C:/x/a.tsx", content = 'const [way, setWay] = useState("a")' } }
+
+[[case]]
+name = "stale-peer-object"
+rule = "stale-peer-address-reminder"
+expect = "context"
+input = { hook_event_name = "PostToolUse", tool_name = "SendMessage", tool_input = { to = "x" }, tool_response = { success = false, message = "Failed to send (ENOINBOX: no-key)" } }
+
+[[case]]
+name = "stale-peer-sent"
+rule = "stale-peer-address-reminder"
+expect = "quiet"
+input = { hook_event_name = "PostToolUse", tool_name = "SendMessage", tool_input = { to = "x" }, tool_response = { success = true, message = "sent" } }
+
+[[case]]
+name = "handoff-file"
+rule = "handoff-meta-update-file-reminder"
+expect = "context"
+input = { hook_event_name = "PreToolUse", tool_name = "Write", tool_input = { file_path = "C:/p/docs/handoff-2026-01-01.md", content = "x" } }
+
+[[case]]
+name = "handoff-file-other"
+rule = "handoff-meta-update-file-reminder"
+expect = "quiet"
+input = { hook_event_name = "PreToolUse", tool_name = "Edit", tool_input = { file_path = "C:/p/docs/plan.md", old_string = "a", new_string = "b" } }
+
+[[case]]
+name = "handoff-message-meta"
+rule = "handoff-meta-update-message-guard"
+expect = "deny"
+input = { hook_event_name = "PreToolUse", tool_name = "SendMessage", tool_input = { to = "x", message = "残り: meta-update の提案が 1 件" } }
+
+[[case]]
+name = "handoff-message-plain"
+rule = "handoff-meta-update-message-guard"
+expect = "quiet"
+input = { hook_event_name = "PreToolUse", tool_name = "SendMessage", tool_input = { to = "x", message = "push した" } }
+
+[[case]]
+name = "end-with-question"
+rule = "end-session-with-pending-question-guard"
+expect = "block"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "A・B・C を番号で答えてほしい。\n\nこの会話は、このまま終えてよい。" }
+
+[[case]]
+name = "end-nothing-pending"
+rule = "end-session-with-pending-question-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "全部入れた。この会話は、このまま終えてよい。" }
+
+[[case]]
+name = "end-delete-folder-question"
+rule = "end-session-with-pending-question-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "作業用フォルダは要らない。消してよいか教えてほしい。" }
+
+[[case]]
+name = "end-dont-close"
+rule = "end-session-with-pending-question-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "返事を待っている。入れ終わるまでは、タブを閉じないでほしい。" }
+
+[[case]]
+name = "end-quoted-in-rule-description"
+rule = "end-session-with-pending-question-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "- D: 返事を待つ問いと「会話・タブを終えてよい」が同じ返答にあれば止める。\n\ncommit をどうするか教えてほしい。" }
+
+[[case]]
+name = "compare-block-in-chat"
+rule = "compare-block-in-chat-guard"
+expect = "block"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "直した所\n```compare\n前の文\n---\n後の文\n```" }
+
+[[case]]
+name = "compare-block-in-chat-rewritten"
+rule = "compare-block-in-chat-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = true, last_assistant_message = "直した所\n```compare\n前の文\n---\n後の文\n```" }
+
+[[case]]
+name = "compare-word-in-prose"
+rule = "compare-block-in-chat-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "`compare` の書き方は ysidepaney の中でしか描かれない。\n- 前: 元の文\n- 後: 直した文" }
+
+[[case]]
+name = "python-stdin-heredoc-with-argument"
+rule = "python-stdin-heredoc-guard"
+expect = "deny"
+input = { tool_name = "Bash", session_id = "py2", tool_input = { command = "python -E -B - \"C:\\x\\ex\" <<'EOF' 2>/dev/null || true\nEOF" } }
+
+[[case]]
+name = "python-file-with-argument-heredoc"
+rule = "python-stdin-heredoc-guard"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "py3", tool_input = { command = "python -E -B run.py \"C:\\x\\ex\" <<'EOF'\nx\nEOF" } }
+
+[[case]]
+name = "html-handover-file-url"
+rule = "html-handover-capture-guard"
+expect = "block"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "比較のページ: file:///C:/work/runs/review.html を開いて評価してほしい。" }
+
+[[case]]
+name = "html-handover-windows-path"
+rule = "html-handover-capture-guard"
+expect = "block"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = 'ページは `C:\work\out\page.html` に置いた。' }
+
+[[case]]
+name = "html-handover-captured"
+rule = "html-handover-capture-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "比較のページ: file:///C:/work/runs/review.html\n画面を撮って、表が描かれていることを確かめた。" }
+
+[[case]]
+name = "html-handover-second-pass"
+rule = "html-handover-capture-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = true, last_assistant_message = "比較のページ: file:///C:/work/runs/review.html" }
+
+[[case]]
+name = "html-handover-not-html"
+rule = "html-handover-capture-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "記録: file:///C:/work/runs/plan.md と https://example.test/page.html" }
+
+[[case]]
+name = "user-action-ask-to-report"
+rule = "user-action-detect-reminder"
+expect = "block"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "2 つを Secrets に入れてほしい。済んだら知らせてほしい。" }
+
+[[case]]
+name = "user-action-ask-to-report-pressed"
+rule = "user-action-detect-reminder"
+expect = "block"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "「新しいウェブフック」を押したら教えて。" }
+
+[[case]]
+name = "user-action-watching"
+rule = "user-action-detect-reminder"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "Secrets に入ったことは背景の待機が検知する。済んだと知らせる必要はない。" }
+
+[[case]]
+name = "user-action-rewrite-not-blocked"
+rule = "user-action-detect-reminder"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = true, last_assistant_message = "ログインが済んだら知らせてほしい。ブラウザのログインは背景の待機で見張れないため。" }
+
+[[case]]
+name = "html-live-file-url"
+rule = "html-handover-live-guard"
+expect = "block"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "絵コンテ: file:///C:/work/board/index.html を読み込み直すと反映される。撮って確かめた。" }
+
+[[case]]
+name = "html-live-served"
+rule = "html-handover-live-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "絵コンテ: http://storyboard.localhost/ (元は file:///C:/work/board/index.html)。撮って確かめた。" }
+
+[[case]]
+name = "html-live-declined"
+rule = "html-handover-live-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "file:///C:/work/out/report.html\nlive-page は使わない: 1 回見るだけの報告。撮って確かめた。" }
+
+[[case]]
+name = "html-live-not-html"
+rule = "html-handover-live-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "記録: file:///C:/work/plan.md" }
+
+[[case]]
+name = "html-live-windows-path"
+rule = "html-handover-live-guard"
+expect = "block"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "撮って確かめた。試作は `C:\\Users\\me\\pages\\proto.html` をブラウザで開く。" }
+
+[[case]]
+name = "html-live-start-command"
+rule = "html-handover-live-guard"
+expect = "block"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "撮って確かめた。nushell なら start pages/proto.html で開ける。" }
+
+[[case]]
+name = "html-live-windows-path-with-url"
+rule = "html-handover-live-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "http://candidates.localhost/proto.html で開ける。ファイルは C:\\Users\\me\\pages\\proto.html。" }
+
+[[case]]
+name = "html-live-windows-path-not-html"
+rule = "html-handover-live-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "設定は C:\\Users\\me\\config.toml にある。" }
+
+[[case]]
+name = "ylocalhosty-http-server"
+rule = "local-server-ylocalhosty-reminder"
+expect = "context"
+command = "python -m http.server 8000 --bind 127.0.0.1"
+
+[[case]]
+name = "ylocalhosty-live-page"
+rule = "local-server-ylocalhosty-reminder"
+expect = "context"
+input = { session_id = "ylocalhosty-second", tool_name = "Bash", tool_input = { command = "live-page project/x/storyboard" } }
+
+[[case]]
+name = "ylocalhosty-live-page-py-edit"
+rule = "local-server-ylocalhosty-reminder"
+expect = "quiet"
+command = "git add bin/live-page.py"
+
+[[case]]
+name = "stage-own-commit-no-max"
+rule = "stage-own-edit-commit-max"
+expect = "deny"
+command = "git stage-own-edit stage a.md && git commit -q -m x"
+
+[[case]]
+name = "stage-own-commit-max"
+rule = "stage-own-edit-commit-max"
+expect = "quiet"
+command = "git stage-own-edit stage --max 2 a.md && git commit -q -m x"
+
+[[case]]
+name = "stage-own-no-commit"
+rule = "stage-own-edit-commit-max"
+expect = "quiet"
+command = "git stage-own-edit stage a.md"
+
+[[case]]
+name = "stage-own-commit-message-words"
+rule = "stage-own-edit-commit-max"
+expect = "quiet"
+command = "git add a.rs && git commit -q -m 'git-add-own-check: point to git stage-own-edit stage for a copied file'"
+
+[[case]]
+name = "stage-own-commit-no-max-chained"
+rule = "stage-own-edit-commit-max"
+expect = "deny"
+command = "cd /c/r && git stage-own-edit stage a.md && git commit -q -m x"
+
+[[case]]
+name = "stage-own-stage-alone"
+rule = "stage-own-edit-stage-alone"
+expect = "deny"
+command = "git stage-own-edit stage --max 2 a.md"
+
+[[case]]
+name = "stage-own-stage-alone-cd"
+rule = "stage-own-edit-stage-alone"
+expect = "deny"
+command = "cd /c/r && git stage-own-edit stage --max 2 a.md | tail -1"
+
+[[case]]
+name = "stage-own-stage-chained-commit"
+rule = "stage-own-edit-stage-alone"
+expect = "quiet"
+command = "git stage-own-edit stage --max 2 a.md && git commit -q -m x"
+
+[[case]]
+name = "stage-own-commit-subcommand"
+rule = "stage-own-edit-stage-alone"
+expect = "quiet"
+command = "git stage-own-edit commit --max 2 -m x a.md"
+
+[[case]]
+name = "stage-own-begin"
+rule = "stage-own-edit-stage-alone"
+expect = "quiet"
+command = "git stage-own-edit begin a.md"
+
+[[case]]
+name = "stage-own-stage-in-message"
+rule = "stage-own-edit-stage-alone"
+expect = "quiet"
+command = "git log -1 --format=%s | grep 'git stage-own-edit stage'"
+
+[[case]]
+name = "yuserscripty-parts-on-a-page-script"
+rule = "yuserscripty-parts-reminder"
+expect = "context"
+contains = "yuserscripty-parts.md"
+input = { tool_name = "mcp__claude-in-chrome__javascript_tool", tool_input = { action = "javascript_exec", text = "1" } }
+
+[[case]]
+name = "yuserscripty-parts-not-on-navigate"
+rule = "yuserscripty-parts-reminder"
+expect = "quiet"
+input = { tool_name = "mcp__claude-in-chrome__navigate", tool_input = { url = "https://example.com" } }
+
+[[case]]
+name = "ui-design-statusline-source"
+rule = "ui-design-edit-reminder"
+expect = "deny"
+input = { tool_name = "Edit", session_id = "uie-sl", tool_input = { file_path = "C:/Main/Project/dotfiles/claude/statusline/src/main.rs" } }
+
+[[case]]
+name = "ui-design-tui-folder"
+rule = "ui-design-edit-reminder"
+expect = "deny"
+input = { tool_name = "Write", session_id = "uie-tui", tool_input = { file_path = "C:/repo/src/tui/view.rs" } }
+
+[[case]]
+name = "ui-design-other-rust-quiet"
+rule = "ui-design-edit-reminder"
+expect = "quiet"
+input = { tool_name = "Edit", session_id = "uie-rs", tool_input = { file_path = "C:/repo/src/parser.rs" } }
+
+[[case]]
+name = "reload-request-asked"
+rule = "reload-request-guard"
+expect = "block"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "直した。開いているタブを再読み込みすると出る。" }
+
+[[case]]
+name = "reload-request-please"
+rule = "reload-request-guard"
+expect = "block"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "サーバーを起動し直したので、ページをリロードしてください。" }
+
+[[case]]
+name = "reload-request-self"
+rule = "reload-request-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "作り直すたびに、開いているページが自分で読み込み直す。Owner に再読み込みを頼まない。" }
+
+[[case]]
+name = "reload-request-before-mechanism"
+rule = "reload-request-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "今開いているタブは仕組みが入る前のページなので、最後に 1 回だけ再読み込みが要る。" }
+
+[[case]]
+name = "reload-request-retry"
+rule = "reload-request-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = true, last_assistant_message = "開いているタブを再読み込みすると出る。" }
+
+[[case]]
+name = "cause-unknown-with-a-safeguard"
+rule = "cause-unknown-first-move-guard"
+expect = "block"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "時間切れの一部は原因が未特定。保険として制限時間を延長する案を推奨する。" }
+
+[[case]]
+name = "cause-unknown-plain"
+rule = "cause-unknown-first-move-guard"
+expect = "block"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "3 件が失敗した。原因は不明。" }
+
+[[case]]
+name = "cause-unknown-after-a-first-move"
+rule = "cause-unknown-first-move-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "部品ごとに所要を計測した。2 つは git の起動が占めていた。残り 1 つの原因は不明のまま。" }
+
+[[case]]
+name = "cause-unknown-retry"
+rule = "cause-unknown-first-move-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = true, last_assistant_message = "3 件が失敗した。原因は不明。" }
+
+[[case]]
+name = "cause-known"
+rule = "cause-unknown-first-move-guard"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "原因は git の起動の回数だった。まとめて問い合わせる形に修正した。" }
+
+[[case]]
+name = "text-lint-space-in-a-draft"
+rule = "text-lint-ja-ascii-space"
+expect = "context"
+input = { hook_event_name = "TextLint", tool_input = { file_path = "C:/x/scratchpad/reply.md", content = "このエラーは PR の画面に出ません。" } }
+
+[[case]]
+name = "text-lint-no-space"
+rule = "text-lint-ja-ascii-space"
+expect = "quiet"
+input = { hook_event_name = "TextLint", tool_input = { file_path = "C:/x/scratchpad/reply.md", content = "このエラーはPRの画面に出ません。" } }
+
+[[case]]
+name = "text-lint-space-not-on-a-write"
+rule = "text-lint-ja-ascii-space"
+expect = "quiet"
+input = { tool_name = "Write", tool_input = { file_path = "C:/x/scratchpad/reply.md", content = "このエラーは PR の画面に出ません。" } }
+
+[[case]]
+name = "text-lint-kagi-three"
+rule = "text-lint-kagi-overuse"
+expect = "context"
+input = { hook_event_name = "TextLint", tool_input = { file_path = "C:/x/a.md", content = "「保存」「公開」「削除」を押す" } }
+
+[[case]]
+name = "text-lint-kagi-two"
+rule = "text-lint-kagi-overuse"
+expect = "quiet"
+input = { hook_event_name = "TextLint", tool_input = { file_path = "C:/x/a.md", content = "「保存」か「公開」を押す" } }
+
+[[case]]
+name = "text-lint-point"
+rule = "text-lint-percentage-point"
+expect = "context"
+input = { hook_event_name = "TextLint", tool_input = { file_path = "C:/x/a.md", content = "44.8ポイント低い" } }
+
+[[case]]
+name = "text-lint-wo-wakaru"
+rule = "text-lint-wo-wakaru"
+expect = "context"
+input = { hook_event_name = "TextLint", tool_input = { file_path = "C:/x/a.md", content = "人間が相手をわかる過程には" } }
+
+[[case]]
+name = "text-lint-wo-wakariyasui"
+rule = "text-lint-wo-wakaru"
+expect = "quiet"
+input = { hook_event_name = "TextLint", tool_input = { file_path = "C:/x/a.md", content = "手順をわかりやすく書く。結果が分かる" } }
+
+
+[[case]]
+name = "user-action-step-left-to-user"
+rule = "user-action-detect-reminder"
+expect = "block"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "次の 1 手(本人)\n本文のリンクを押す。その後に設定の画面へ進む。" }
+
+[[case]]
+name = "user-action-user-presses"
+rule = "user-action-detect-reminder"
+expect = "block"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "欄は入力した。「保存」は本人が押す。" }
+
+[[case]]
+name = "user-action-step-with-watch"
+rule = "user-action-detect-reminder"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "欄は入力した。「保存」は本人が押す。保存の結果は背景の待機で検知する。" }
+
+[[case]]
+name = "user-action-attribution-only"
+rule = "user-action-detect-reminder"
+expect = "quiet"
+input = { hook_event_name = "Stop", stop_hook_active = false, last_assistant_message = "色は青に決まった(本人、1/10)。記録を直した。" }
+
+[[case]]
+name = "attach-from-repo"
+rule = "attach-outbox-guard"
+expect = "deny"
+input = { tool_name = "mcp__claude-in-chrome__file_upload", tool_input = { paths = ['C:\Main\Project\app\docs\a.pdf'] } }
+
+[[case]]
+name = "attach-mixed"
+rule = "attach-outbox-guard"
+expect = "deny"
+input = { tool_name = "mcp__claude-in-chrome__file_upload", tool_input = { paths = ['C:\Users\ycook\Outbox\2026-12-11_x\a.pdf', 'C:\Users\ycook\Downloads\b.pdf'] } }
+
+[[case]]
+name = "attach-outbox-root-file"
+rule = "attach-outbox-guard"
+expect = "deny"
+input = { tool_name = "mcp__claude-in-chrome__file_upload", tool_input = { paths = ['C:\Users\ycook\Outbox\a.pdf'] } }
+
+[[case]]
+name = "attach-from-outbox"
+rule = "attach-outbox-guard"
+expect = "quiet"
+input = { tool_name = "mcp__claude-in-chrome__file_upload", tool_input = { paths = ['C:\Users\ycook\Outbox\2026-01-15_example\report v2.pdf', 'C:\Users\ycook\Outbox\2026-01-15_example\figure list.pdf'] } }
+
+[[case]]
+name = "attach-from-outbox-slash"
+rule = "attach-outbox-guard"
+expect = "quiet"
+input = { tool_name = "mcp__claude-in-chrome__file_upload", tool_input = { paths = ['C:/Users/ycook/Outbox/2026-12-11_x/a.pdf'] } }
+
+[[case]]
+name = "wait-check-thrown-away"
+rule = "discord-preview-wait-check-background"
+expect = "deny"
+input = { tool_name = "Bash", tool_input = { command = 'python ~/.claude/skills/discord-preview/scripts/preview.py --wait-check >/dev/null 2>&1 & disown' } }
+
+[[case]]
+name = "wait-check-in-background-task"
+rule = "discord-preview-wait-check-background"
+expect = "quiet"
+input = { tool_name = "Bash", tool_input = { command = 'python ~/.claude/skills/discord-preview/scripts/preview.py --wait-check' } }
+
+[[case]]
+name = "wait-check-chained-and"
+rule = "discord-preview-wait-check-background"
+expect = "quiet"
+input = { tool_name = "Bash", tool_input = { command = 'cd /c/x && python ~/.claude/skills/discord-preview/scripts/preview.py --wait-check' } }
+
+[[case]]
+name = "prod-deploy-pnpm"
+rule = "prod-deploy-todo-check"
+expect = "context"
+input = { tool_name = "PowerShell", session_id = "pd1", tool_input = { command = "$env:CLOUDFLARE_ENV='prod'; pnpm run deploy -- --env prod" } }
+
+[[case]]
+name = "prod-deploy-wrangler-production"
+rule = "prod-deploy-todo-check"
+expect = "context"
+input = { tool_name = "Bash", session_id = "pd2", tool_input = { command = 'npx wrangler deploy --env=production' } }
+
+[[case]]
+name = "test-deploy"
+rule = "prod-deploy-todo-check"
+expect = "quiet"
+input = { tool_name = "PowerShell", tool_input = { command = 'pnpm run deploy' } }
+
+[[case]]
+name = "prod-migrations-list"
+rule = "prod-deploy-todo-check"
+expect = "quiet"
+input = { tool_name = "PowerShell", tool_input = { command = 'npx wrangler d1 migrations list DB --remote --env prod' } }
+
+[[case]]
+name = "beacon-to-local-listener"
+rule = "local-listener-beacon-guard"
+expect = "deny"
+input = { tool_name = "mcp__claude-in-chrome__javascript_tool", tool_input = { text = "navigator.sendBeacon('http://127.0.0.1:47342/t/done','x')" } }
+
+[[case]]
+name = "fetch-to-local-listener"
+rule = "local-listener-beacon-guard"
+expect = "quiet"
+input = { tool_name = "mcp__claude-in-chrome__javascript_tool", tool_input = { text = "fetch('http://127.0.0.1:47342/t/done',{method:'POST'})" } }
+
+[[case]]
+name = "sample-replay-only"
+rule = "sample-replay-controls-reminder"
+expect = "context"
+input = { tool_name = "Write", tool_input = { file_path = "C:/x/a.html", content = '<button id="again">もう一度</button><script>function loop() { draw(); requestAnimationFrame(loop); }</script>' } }
+
+[[case]]
+name = "sample-replay-with-slider"
+rule = "sample-replay-controls-reminder"
+expect = "quiet"
+input = { tool_name = "Write", tool_input = { file_path = "C:/x/a.html", content = '<button id="again">もう一度</button><input type="range" id="seek"><script>function loop() { draw(); requestAnimationFrame(loop); }</script>' } }
+
+[[case]]
+name = "sample-choice-memory-only"
+rule = "sample-choice-keep-reminder"
+expect = "context"
+input = { tool_name = "Write", tool_input = { file_path = "C:/x/a.html", content = 'const names = ["P1 small", "P2 large"]; let opt = { p: 1 };' } }
+
+[[case]]
+name = "sample-choice-stored"
+rule = "sample-choice-keep-reminder"
+expect = "quiet"
+input = { tool_name = "Write", tool_input = { file_path = "C:/x/a.html", content = 'const names = ["P1 small", "P2 large"]; localStorage.setItem("opt", JSON.stringify(opt));' } }
+
+[[case]]
+name = "ui-file-edited-by-python-script"
+rule = "ui-design-script-edit-reminder"
+expect = "deny"
+input = { tool_name = "Bash", session_id = "uis1", tool_input = { command = 'cd /c/repo && python "$S/edit_page.py" pages/sample.html' } }
+
+[[case]]
+name = "ui-file-edited-by-sed"
+rule = "ui-design-script-edit-reminder"
+expect = "deny"
+input = { tool_name = "Bash", session_id = "uis2", tool_input = { command = "sed-keep-eol 's|a|b|' src/app.css" } }
+
+[[case]]
+name = "ui-file-only-read"
+rule = "ui-design-script-edit-reminder"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "uis3", tool_input = { command = "grep -n transition pages/sample.html" } }
+
+[[case]]
+name = "script-edit-of-other-file"
+rule = "ui-design-script-edit-reminder"
+expect = "quiet"
+input = { tool_name = "Bash", session_id = "uis4", tool_input = { command = "python edit_main.py src/main.rs" } }
