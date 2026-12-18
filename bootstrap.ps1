@@ -58,6 +58,13 @@ if ($adv.ShowSecondsInSystemClock -ne 1) {
     Set-ItemProperty $advPath -Name ShowSecondsInSystemClock -Value 1
 }
 
+# Free Win+T from Windows so AutoHotkey can register it without its keyboard hook
+# (autohotkey/shortcuts.ahk). Takes effect after explorer restarts or the next sign-in
+if ("$($adv.DisabledHotkeys)" -notmatch 'T') {
+    Write-Host "Disabling the Windows Win+T shortcut..." -ForegroundColor Yellow
+    Set-ItemProperty $advPath -Name DisabledHotkeys -Value ("$($adv.DisabledHotkeys)" + 'T') -Type String
+}
+
 # Scoop
 $scoopShims = $(if ($env:SCOOP) { "$env:SCOOP\shims" } else { "$HOME\scoop\shims" })
 if (!(Get-Command scoop -ea 0)) {
