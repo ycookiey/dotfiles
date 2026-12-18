@@ -14,3 +14,4 @@ upstream OSS (3rd-party repo) への issue/PR/コメント投稿は事前承認�
 - `Fixes #...` を安易に書かない — maintainer の選択肢を狭める
 - 簡潔 — 10-30 行目安
 - advisor を通す — 上記項目を第三者視点で再点検
+- 本物の形で見せる — skill `pr-preview` で題・本文・差分を github.com と同じ幅と描き方の見本にし、ユーザーに見せてから投稿する

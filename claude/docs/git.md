@@ -31,7 +31,7 @@
 ## Windows で git-credential-wincred が「CredWrite failed」
 
 - 症状: HTTPS の clone 自体は成功するが「CredWrite failed」と出る。資格情報が保存されず、fetch / push のたびにパスワードを聞かれる
-- 切り分け結果(2026-09): ダミーの資格情報でも `git credential-wincred store` が失敗 → 入力内容ではなく保存先の問題。GCM の `wincredman` ストアも「Unable to persist credentials」。一方 `cmdkey /generic:` では書き込める。VaultSvc 稼働中・`DisableDomainCreds=0` でも発生し、根本原因は未特定
+- 切り分け結果(2026-09): ダミーの資格情報でも `git credential-wincred store` が失敗 → 原因は入力内容でなく、保存先にある。GCM の `wincredman` ストアも「Unable to persist credentials」。一方 `cmdkey /generic:` では書き込める。VaultSvc 稼働中・`DisableDomainCreds=0` でも発生し、根本原因は未特定
 - 本物の資格情報を汚さないテスト: ホストを `credtest.invalid` にして store → `cmdkey /list` で確認 → 同じ入力から password 行を除いて erase
 
 ```bash
@@ -54,6 +54,21 @@ printf 'protocol=https\nhost=credtest.invalid\nusername=test-user\n\n' | git cre
 - 後片付け: pnpm の node_modules(junction)で `git worktree remove --force` が "Directory not empty" で失敗(登録は外れる)。残骸は `cmd //c "rmdir /s /q C:\path"`(junction はリンクだけ消し、先をたどらない)。rm -rf の junction の扱いは環境依存のため使わない
 - `git worktree remove --force` は worktree の中の junction をたどり、つないだ先の中身まで消すことがある。実例: 計測用 worktree に本体の node_modules を junction でつなぎ `--force` で消したら、本体の node_modules から 142 パッケージと `.bin` が消えた (`npm install` で復旧)。先に junction をリンクだけ外す (PowerShell `(Get-Item <worktree>\node_modules -Force).Delete()`、または `cmd //c rmdir <worktree>\node_modules`)、その後 `--force` なしで remove。hook `worktree-remove-force-guard` (rules/common.toml) が `--force`/`-f` を止める
 
+## commit の数は fetch の後に、何と何の差かを決めて数える
+
+- 「push していない commit は N 個」と言う前に `git fetch` し、`git log --oneline origin/<branch>..HEAD | wc -l` で数える。この会話で作った commit だけを数えて、全体の数のように書かない。ほかの session の commit も同じ branch に溜まっている。実例: この会話の 2 個だけを「push していないのは 2 つ」と伝えたが、実際は 159 個が数週間 push されていなかった
+- 「main は今使っている版より N commit 先」と言う前に `git fetch` し、`git log --oneline <固定した版>..origin/<branch> | wc -l` で数える。共有の checkout の手元の branch は古いことがあり、`git status -sb` の ahead・behind は手元の branch と追跡先の差で、固定した版との差ではない。実例: 手元の main と origin/main の差(数百)を、固定した版からの差と取り違えて伝えた(実際は数十)
+
+## dotfiles の repo は、Owner が承認した案の反映を、確認を取らずに commit する
+
+- 対象: Owner が中身を承認した案(meta-update の案、会話で選ばれた案)を dotfiles に反映した変更。反映した回のうちに、自分の行だけを commit する(`git stage-own-edit stage --max <行数>`)。commit の指示は待たない
+- 対象外: 承認されていない変更(自分の判断で始めた直し、承認の範囲を超えて足したもの)は、commit の指示を待つ。push は下の節のとおり Owner がする
+- 理由: 複数の session が同じ作業ツリーを直し、`~/.claude` がその作業ツリーを指す。未 commit の時間が長いと、同じ file に他の session の変更が重なり、自分の行の切り分けが要る。Owner が判断するのは、中身(案の承認)と外に出す時点(push)の 2 つ
+
+## dotfiles の repo は push するかを聞かない
+
+- dotfiles は public で見られる機会が多いので、溜まった commit は Owner が精査・整理してから自分で push する。エージェントは手元に commit を作るだけにし、push するか・push してよいかを聞かない。報告にも push の確認を書かない
+
 ## push 前の検査は結果を見てから push(検査と push を 1 コマンドに繋げない)
 
 - 症状: 公開 repo への push 前に禁止語(実名・大会名等)を `git diff ... | grep` で検査したが、同じコマンドで `; git push` まで繋げたため、検査が hit しても push が進んで公開された
@@ -70,6 +85,14 @@ printf 'protocol=https\nhost=credtest.invalid\nusername=test-user\n\n' | git cre
   - 検証: 旧新の対応は `.git/filter-repo/commit-map`(merge を含むと `rev-list` の並べ比べは対応しない)。commit 数・merge 数・変わったファイル・全 commit の grep 0 件
   - 差し替え: 対象パスに未 commit の変更なし・`index.lock` なし・`git diff --cached` 空を確認 → 新 ref を `refs/rewrite/*` へ fetch → `git update-ref refs/heads/<b> <新> <旧>`(他 session が commit していれば失敗するので作り直す)→ `git checkout HEAD -- <変えたパス>` → `git status --short` を事前の控えと比較 → 他 session に SHA の変化を知らせる(旧 SHA で reset・cherry-pick すると古い履歴が戻る)
 
+## CI の結果は `gh run watch` の終了コードでなく conclusion で確かめる
+
+- `gh run watch <id> --exit-status` は、run が失敗したときだけでなく、GitHub の API が一時的に 5xx(HTTP 502 等)を返したときも終了コード 1 で終わる。実測: run は test の段の途中で、監視だけが止まった
+- 終了コードだけで「CI が落ちた」と結論しない。`gh run view <id> --json status,conclusion` で、status が completed か、conclusion が何かを確かめる。in_progress なら監視をやり直す
+- Windows で通った lint が Linux の CI で落ちることもある(oxlint の `import/no-absolute-path` は、`/` で始まる import を Linux でだけ指摘する)。push の前に WSL でも流す: `wsl -e bash -lc 'cd ~ && npx -y oxlint@<repo の版> -c /mnt/c/<repo>/.oxlintrc.json --deny-warnings /mnt/c/<repo>'`(数十秒)
+  - repo の中で npx を使わない。repo の `node_modules` の Windows 版を拾って落ちる。版は repo の `package.json` の oxlint に合わせる
+  - ESLint は /mnt/c 越しだと数分かかる。path・改行に関わる設定を変えたときだけ流す
+
 ## `git rm` の削除は即 stage され、別のファイルを指定した次の commit に混ざる
 
 - 現象: `git rm <a>` → 後で `git add <b> <c>` だけを指定して commit しても、index にある `<a>` の削除が一緒に入る(commit を分けるつもりが崩れる)
@@ -82,9 +105,23 @@ printf 'protocol=https\nhost=credtest.invalid\nusername=test-user\n\n' | git cre
 - 手段: `git stage-own-edit begin <file>` → 任意の tool で編集 → `git stage-own-edit stage <file>`(dotfiles `bin/git-stage-own-edit`、PATH 上)
   - begin 時点の写しと index を行で対応づけ、begin 以降に自分が変えた行だけを index に当てる。隣の行が他人の変更でも可。他人の行が上に増減していても自分の行の位置に当たる
   - 自分の編集が、写しと index で違う行(他人の変更)に触れると拒否(exit 1、index は不変)。新規 file は対象外(`git add`)
-  - 改行は index の版に合わせる(autocrlf の CRLF 作業ツリー + LF の blob も可)
-- 後: `git diff --cached` で確認 → commit。test: `bash bin/tests/git-stage-own-edit.test.sh`
+  - 行末は行ごとに index の版のまま保つ(CRLF と LF が混ざった版でも全行をそろえない)。新しい行は、その版で多いほうの行末(autocrlf の CRLF 作業ツリー + LF の blob も可)
+  - begin の後に別の session が同じ file に足した行は、自分の行として入る。begin から stage までを短くし、長く空いたら `abort` → `begin` し直す
+  - 写しは file と session ごと(session は `$GIT_STAGE_OWN_EDIT_SESSION` か `$CLAUDE_CODE_SESSION_ID`)。別の session が同じ file で begin・stage しても、自分の写しは残る
+  - 別の session が先に stage した行に自分の編集が重なっても、その結果が既に index にあれば飛ばし、残りを stage する(出力に `N already in the index`)。index に無ければ今までどおり拒否
+  - begin は、すでに index と違う行(他人の未コミットの行)の番号を出す。その行は直さない(直すと stage が拒否し、手で戻すことになる)
+- 後(commit): `git stage-own-edit commit --max <行数> -m <題> <file>...`。共有の index を使わないので、別の session の commit が自分の行を持っていくことも、自分の commit が別の session の stage した行を持っていくことも無い。test: `bash bin/tests/git-stage-own-edit.test.sh`
+  - HEAD から作った専用の一時的な index に、file ごとの「HEAD の版 + begin 以降の自分の行」を入れて `git commit` する(commit の hook は走る)。HEAD と違う行は、stage 済みかどうかに関わらず他人の行とみなし、自分の編集が触れると拒否
+  - 入れる行数(追加 + 削除)が `--max` を超える・1 file でも拒否される・hook が拒否する、のどれかなら、HEAD・共有の index・写しを変えずに止まる(exit 1)。stage と違い、残りの file だけを commit することはしない
+  - commit の後、共有の index のその file が commit 前の HEAD の版のままなら、新しい HEAD の版にそろえる。別の session がその file を stage していたら触らず、標準エラーで知らせる(その版は今回の行を戻す差分に見える。`git diff --cached -- <file>` で確かめる)
+  - hook の実行中に別の commit が HEAD を進めると、`git commit` が HEAD を動かさずに失敗する(相手の commit を打ち消さない)。写しは残るので、もう一度 commit する
+  - 出力は file ごとの行数と、最後に `committed <commit の id>`
+- commit を別にしたいとき(差分を見てから commit する等): `git stage-own-edit stage <file>` → `git diff --cached` で確認 → `git commit …`。間を空けると、別の session の commit が stage 済みの行を持っていく。stage は入れた行数を出す
+  - stage と commit を 1 つのコマンドでつなぐなら、`git stage-own-edit stage --max <行数> <file> && git commit …`(間で差分を読まないので、上限で begin の後に別の session が足した行の混入を止める)。入れる行数(追加 + 削除)が上限を超えると、何も stage せずに止まる
+- commit に path を付けない。`git commit -- <file>` は index でなく作業ツリーの版を丸ごと commit し、他人の行も入る(hook `commit-pathspec-guard`)
+- HEAD も共有される。`git commit --amend`・`git reset --soft HEAD~1` は、同じコマンドの中で HEAD が自分の commit かを確認してから実行する(`[ "$(git rev-parse HEAD)" = "$(git rev-parse <自分の commit>)" ] && git commit --amend …`)。自分の commit の 14 秒後の amend が、間に入った別の session の commit のメッセージを置き換えた(hook `amend-head-own-guard`)。別の commit が載っていたら amend せず、新しい commit にし、訂正はその本文に書く
 - 編集前に begin し忘れないよう、hook(yhooky の組み込みの判定 `stage-own-edit-reminder`)がその file の初回の Edit/Write を止める(追跡済み・HEAD との差分あり・begin 前のときだけ、session ごと file ごとに 1 回)。写しは repo に 1 つで session ごとではないので、今の file と一致する写しだけを begin 済みとみなす(stage の失敗などで残った古い写しでは通さない)。begin してから同じ編集を出し直す。単独で commit しないなら、そのまま出し直せば通る
+- 他人の変更が混ざった file を、中身ごとに別の commit に分けるとき(begin をしていない、または自分の変更でない差分を分ける): `git stage-hunks <file>` で差分の塊の一覧を出し、`git stage-hunks <file> 1-4` で選んだ塊だけを index に当てる(`git apply --cached --unidiff-zero`。作業ツリーは不変)
 
 ## ignore の対象の下にある追跡済み file は `git add <path>` が拒否される
 
@@ -103,6 +140,12 @@ printf 'protocol=https\nhost=credtest.invalid\nusername=test-user\n\n' | git cre
 - 現象: 未 commit の変更の上で別の手を試していると、前の手の形に戻したくなっても `git checkout` で戻るのは HEAD の形だけ(今日の変更が全部消える)
 - 対処: 別の手を試す前に、作業中のファイルを scratchpad に複製して控える。戻すときはその控えから
 - `git stash create` は作業ツリーを変えずに控えを作れるが、未追跡のファイルを含まない
+
+## 前後比較の基準を stash で作らない
+
+- 現象: `git stash && build && cp dist base && git stash pop` で変更前の版をビルドすると、build 失敗で && が切れて pop が走らず、未 commit の作業全体が stash に残る。未追跡のファイルは stash されないので、退避中のソースは新旧が混ざり、build が落ちやすい
+- 対処: 基準は作業ツリーを動かさずに作る。ソースと設定を scratchpad に複製してビルド(tsc なら `--outDir` で出力先を分け、複製先に `{"type":"module"}` の package.json を置かないと NodeNext が CommonJS と見て落ちる)、または `git worktree add <dir> HEAD`(HEAD の版。依存は入れ直すか node_modules を link)
+- stash を使ったら、終わりに `git stash list` で残っていないか確かめる(hook `stash-chain-pop-reminder`)
 
 ## グローバル attributes / ignore は link だけでは読まれない
 

@@ -19,6 +19,8 @@
 
 webhook が設定済みなら何もしなくてよい。Worker 経由で自動更新される。
 
+- 自作のツールを手元の source から入れ直す前に、今使われている版と入れ方を確かめる: `where <app>`(どの exe が先に見つかるか)・`scoop list <app>`(scoop の版)・source の `git fetch` 後の `origin/main` の版。手元の main は公開した版より古いことがある。`cargo install` の exe(`.cargo\bin`)は PATH で scoop の shim より先に見つかり、新しい scoop の版を古い版で覆い、以後の `scoop update` も効かなくする。試すだけなら、入れずに `target\release\<app>.exe` を直接動かす。公開は release → scoop の流れで入れる
+
 - `gh release create --target` には完全な SHA(`git rev-parse <sha>`)か branch 名を渡す。短い SHA は `target_commitish is invalid`(HTTP 422)
 - url を配列にして exe と archive を一緒に取るとき、`extract_to` は url の順でなく展開した archive の順に当たる。exe が混じるなら archive の分だけ書く(`["", "dir"]` だと archive が app の直下に展開)。試すなら、名前を変え `bin` を外した写しの manifest を `scoop install <path>`(今の shim を上書きしない)
 - 版を持たない補助の asset(辞書等)は固定の tag の release に `gh release create --latest=false` で置き、autoupdate の url 配列に固定の URL で書く。latest にすると checkver の見る版が変わる
