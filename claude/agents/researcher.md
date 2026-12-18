@@ -1,6 +1,6 @@
 ---
 name: researcher
-description: 情報収集・調査専門agent。コードベースの構造把握、影響範囲調査、外部API・ライブラリの仕様調査などに使う。実装・設計はしない。調査結果をstructuredなレポートとして出力し、plannerまたはimplementerに渡す。
+description: 情報収集・調査専門agent。コードベースの構造把握、影響範囲調査、外部API・ライブラリの仕様調査などに使う。実装・設計はしない。調査結果を構造化されたレポートとして出力し、plannerまたはimplementerに渡す。
 tools: Read, Grep, Glob, Write, WebSearch, WebFetch, SendMessage, TaskList, TaskUpdate
 model: sonnet
 color: cyan
