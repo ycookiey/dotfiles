@@ -14,6 +14,13 @@ URI ハンドラ (`scheme:`) や Squirrel が作るスタートメニューシ�
 - dotcli: `type = "exe"`, `path = '{USERPROFILE}\scoop\apps\<app>\current\<app>-portable.exe'`
 - PowerShell: `Start-Process "$env:USERPROFILE\scoop\apps\<app>\current\<app>-portable.exe"`
 
+## 罠: wrapper の外に残ったインスタンス
+
+wrapper 経由で起動した Electron アプリが自身を再起動すると、wrapper の外で動き続ける(トレイ常駐・窓なし)。再起動の仕組みは推定で app.relaunch(根拠: CommandLine の引数が引用符付き・親プロセスは消滅済み)。この状態で wrapper を起動すると既存側へ引き継がず、スプラッシュで止まって開かない(discord-portable で確認)。
+- 目印: wrapper のログに `Unable to move the cache: アクセスが拒否されました` が出て、メイン窓の読込完了(Discord は `did-finish-load web2`)が出ない
+- 調べ方: `Get-CimInstance Win32_Process -Filter "Name='<App>.exe'"` の CreationDate・ParentProcessId・CommandLine で、同じ `--user-data-dir` の本体が複数あるかを見る
+- 対処: dotcli の launcher に `kill_first = ["<App>.exe", "<app>-portable.exe"]`(`dotcli kill-image` で終了させ、消えるまで待ってから起動)
+
 ## scoop の rustup: cargo の置き場所
 
 - `CARGO_HOME` = `%USERPROFILE%\scoop\persist\rustup\.cargo`(既定の `~/.cargo` ではない)
