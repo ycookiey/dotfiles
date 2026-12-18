@@ -1,5 +1,9 @@
 // The comparison page: items with their notes, and each shot's changed bands
-// shown before or after in one frame, with the changed regions boxed in red.
+// in one frame, with the changed regions boxed in red. The frame lays the
+// before shot over the after one: by default the two blink in turn (a change
+// catches the eye at once, with no sweep to wait for) until the frame is
+// pressed; a divider can be dragged across, or one side shown whole. The red
+// boxes can be hidden, so they do not cover what is being compared.
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 /** Escapes text and turns `code` spans into <code>. */
@@ -9,8 +13,11 @@ const DEFAULT_TEXT = {
   before: "変更前",
   after: "変更後",
   side: "表示",
+  blink: "点滅",
+  slider: "スライダー",
   width: "画像の幅",
-  keys: "← → か 1 2 で切り替え。画像を押しても切り替わる",
+  keys: "1 変更前・2 変更後・3 スライダー・4 点滅・5 赤い枠の表示。点滅は画像を押すか空白キーで止める。スライダーは画像を引くか ← →",
+  boxes: "赤い枠",
   noDiff: "変更前と変更後で違いはない",
   onlyAfter: "この場面は変更後にしか起きない",
   onlyBefore: "この場面は変更前にしかない",
@@ -20,22 +27,29 @@ const DEFAULT_TEXT = {
   now: "今",
   afterChange: "変更後",
   rec: "推奨",
+  choose: "入れる",
+  choiceSaved: "選んだ項目を保存した",
+  choiceLoaded: "保存した選択を読み込んだ",
+  choiceUnsent: "サーバーに届かない。選択はこのブラウザに残し、つながったら送る",
+  choiceNotServed: "ファイルとして開いているので、選択はこのブラウザにだけ残る(serve.mjs で開くとファイルに保存する)",
 }
 
-const boxes = (list, side) =>
+const boxes = (list) =>
   list
     .map(
       (b) =>
-        `<span class="box side-${side}" style="left:${b.left.toFixed(3)}%;top:${b.top.toFixed(3)}%;width:${b.width.toFixed(3)}%;height:${b.height.toFixed(3)}%"></span>`
+        `<span class="box" style="left:${b.left.toFixed(3)}%;top:${b.top.toFixed(3)}%;width:${b.width.toFixed(3)}%;height:${b.height.toFixed(3)}%"></span>`
     )
     .join("")
 
+// The after shot sizes the frame; the before shot and its boxes lie over it,
+// clipped at the divider (--pos) in the slider, or shown whole or hidden.
 const stage = ({ pair, caption, t, tall }) => `
-      <div class="stage${tall ? " tall" : ""}" role="button" tabindex="0" aria-label="${esc(caption)}: ${esc(t.before)}と${esc(t.after)}を切り替え">
+      <div class="stage${tall ? " tall" : ""}" tabindex="0" aria-label="${esc(caption)}: ${esc(t.before)}と${esc(t.after)}">
         <div class="layer">
-          <img class="side-before" alt="${esc(caption)}(${esc(t.before)})" src="${pair.before.src}">
-          <img class="side-after" alt="${esc(caption)}(${esc(t.after)})" src="${pair.after.src}">
-          ${boxes(pair.before.boxes, "before")}${boxes(pair.after.boxes, "after")}
+          <div class="part-after"><img alt="${esc(caption)}(${esc(t.after)})" src="${pair.after.src}">${boxes(pair.after.boxes)}</div>
+          <div class="part-before"><img alt="${esc(caption)}(${esc(t.before)})" src="${pair.before.src}">${boxes(pair.before.boxes)}</div>
+          <span class="divider" aria-hidden="true"></span>
         </div>
         <span class="tag tag-before">${esc(t.before)}</span><span class="tag tag-after">${esc(t.after)}</span>
       </div>`
@@ -60,7 +74,14 @@ const view = (v, caption, t) => {
       })}</details></div>`
 }
 
-const section = (g, t) => {
+/** JSON for inside a <script>: "<" escaped so a value cannot close the tag. */
+const scriptJson = (v) => JSON.stringify(v).replace(/</g, "\\u003c")
+
+// A checkbox for adopting an item; every box with the same data-choice stays in step.
+const choiceBox = (g, t) =>
+  `<input type="checkbox" class="choice" data-choice="${esc(g.id)}" aria-label="${esc(g.label)}: ${esc(t.choose)}">`
+
+const section = (g, t, choices) => {
   const pairs = [
     g.now !== undefined ? `<div><dt>${esc(t.now)}</dt><dd>${md(g.now)}</dd></div>` : "",
     g.after !== undefined ? `<div><dt>${esc(t.afterChange)}</dt><dd>${md(g.after)}</dd></div>` : "",
@@ -71,6 +92,7 @@ const section = (g, t) => {
     <p class="eyebrow">${esc(g.label)}</p>
     <h2>${esc(g.title)}</h2>
     ${g.where !== undefined ? `<p class="where">${md(g.where)}</p>` : ""}
+    ${choices ? `<label class="choose">${choiceBox(g, t)}${esc(t.choose)}</label>` : ""}
   </header>
   ${pairs !== "" ? `<dl class="ba">${pairs}</dl>` : ""}
   ${g.facts?.length ? `<ul class="facts">${g.facts.map((f) => `<li>${md(f)}</li>`).join("")}</ul>` : ""}
@@ -89,14 +111,26 @@ export const pageHtml = ({ config, groups, widths, widthConfig }) => {
   const t = { ...DEFAULT_TEXT, ...(config.text ?? {}) }
   const storageKey = config.storageKey ?? "ui-before-after"
   const firstWidth = config.defaultWidth ?? widths[0] ?? ""
+  // The summary's columns: the item and its title always; the current and the
+  // changed wording, the kind and the recommendation when any item has them,
+  // so a change that is only wording can be judged from the table alone.
+  const [itemHead, titleHead, kindHead, recHead] = t.summary
+  // config.choices: a checkbox per item to pick what to adopt (see serve.mjs).
+  const choices = config.choices === true
+  const columns = [
+    ...(choices ? [{ head: t.choose, cell: (g) => choiceBox(g, t) }] : []),
+    { head: itemHead, cell: (g) => `<a href="#${esc(g.id)}">${esc(g.label)}</a>` },
+    { head: titleHead, cell: (g) => esc(g.title) },
+    { head: t.now, show: (g) => g.now !== undefined, cell: (g) => (g.now !== undefined ? `<span class="was">${md(g.now)}</span>` : "") },
+    { head: t.afterChange, show: (g) => g.after !== undefined, cell: (g) => (g.after !== undefined ? md(g.after) : "") },
+    { head: kindHead, show: (g) => g.kind !== undefined, cell: (g) => (g.kind !== undefined ? `<span class="chip">${esc(g.kind)}</span>` : "") },
+    { head: recHead, show: (g) => g.rec !== undefined, cell: (g) => (g.rec !== undefined ? md(String(g.rec).split("。")[0]) : "") },
+  ].filter((c) => c.show === undefined || groups.some(c.show))
   const summary =
     config.summary === false
       ? ""
-      : `<div class="tablewrap"><table><thead><tr>${t.summary.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${groups
-          .map(
-            (g) =>
-              `<tr><td><a href="#${esc(g.id)}">${esc(g.label)}</a></td><td>${esc(g.title)}</td><td>${g.kind !== undefined ? `<span class="chip">${esc(g.kind)}</span>` : ""}</td><td>${g.rec !== undefined ? md(String(g.rec).split("。")[0]) : ""}</td></tr>`
-          )
+      : `<div class="tablewrap"><table><thead><tr>${columns.map((c) => `<th>${esc(c.head)}</th>`).join("")}</tr></thead><tbody>${groups
+          .map((g) => `<tr>${columns.map((c) => `<td>${c.cell(g)}</td>`).join("")}</tr>`)
           .join("")}</tbody></table></div>`
   const widthButtons = widths
     .map((w) => `<button type="button" class="seg-btn" data-width="${esc(w)}" aria-pressed="false">${esc(widthConfig[w]?.label ?? w)}</button>`)
@@ -143,11 +177,12 @@ a:focus-visible, button:focus-visible, .stage:focus-visible, summary:focus-visib
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .seg-btn { border: 0; padding: 4px 14px; cursor: pointer; font: inherit; font-size: .9rem; background: var(--panel); color: var(--fg); }
 .seg-btn[aria-pressed="true"] { background: var(--accent); color: var(--panel); font-weight: 700; }
-.seg-btn[data-side="before"][aria-pressed="true"] { background: var(--before); color: var(--panel); }
+.seg-btn[data-view="before"][aria-pressed="true"] { background: var(--before); color: var(--panel); }
 .tablewrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: .92rem; background: var(--panel); }
 th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { font-size: .8rem; letter-spacing: .04em; color: var(--muted); font-weight: 700; }
+.was { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--box); }
 .chip { display: inline-block; font-size: .78rem; padding: 0 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
 section { display: grid; gap: 16px; padding-top: 8px; border-top: 2px solid var(--line); scroll-margin-top: 72px; }
 .sec-head { display: grid; gap: 4px; }
@@ -163,18 +198,32 @@ section { display: grid; gap: 16px; padding-top: 8px; border-top: 2px solid var(
 .shot { display: grid; gap: 8px; min-width: 0; }
 .view { display: grid; gap: 8px; min-width: 0; }
 .count, .note { font-size: .85rem; }
-.stage { position: relative; border: 2px solid var(--accent); border-radius: 6px; background: var(--panel); cursor: pointer; overflow: hidden; }
-body[data-side="before"] .stage { border-color: var(--before); }
+.stage { position: relative; border: 2px solid var(--accent); border-radius: 6px; background: var(--panel); overflow: hidden; touch-action: pan-y; user-select: none; }
+body[data-shown="before"] .stage { border-color: var(--before); }
+body[data-view="slide"] .stage { border-color: var(--line); cursor: ew-resize; }
+body:not([data-view="slide"]) .stage { cursor: pointer; }
 .stage.tall { max-height: 80vh; overflow: auto; }
 .layer { position: relative; }
-.layer img, .still img { display: block; width: 100%; height: auto; }
+.layer img, .still img { display: block; width: 100%; height: auto; -webkit-user-drag: none; }
+.part-after { position: relative; }
+.part-before { position: absolute; top: 0; left: 0; right: 0; background: var(--panel); }
+body[data-view="slide"] .part-before { clip-path: inset(0 calc(100% - var(--pos, 50%)) 0 0); }
+body[data-shown="after"] .part-before { display: none; }
+body[data-shown="before"] .part-after { visibility: hidden; }
+.divider { position: absolute; top: 0; bottom: 0; left: var(--pos, 50%); width: 2px; margin-left: -1px; background: var(--fg); box-shadow: 0 0 0 1px rgba(255,255,255,.8); pointer-events: none; }
+.divider::after { content: ""; position: absolute; top: 50%; left: 50%; width: 14px; height: 28px; margin: -14px 0 0 -7px; border-radius: 7px; background: var(--fg); box-shadow: 0 0 0 2px rgba(255,255,255,.8); }
+body:not([data-view="slide"]) .divider { display: none; }
 .still { border: 1px solid var(--line); border-radius: 6px; overflow: auto; max-height: 80vh; }
+.choose { display: inline-flex; gap: 6px; align-items: center; font-size: .9rem; font-weight: 700; cursor: pointer; }
+.choice { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
+.save-state { font-size: .8rem; color: var(--muted); }
 .box { position: absolute; border: 2px solid var(--box); border-radius: 2px; box-shadow: 0 0 0 1px rgba(255,255,255,.7); pointer-events: none; }
-.tag { position: absolute; top: 6px; left: 6px; font-size: .78rem; font-weight: 700; padding: 1px 8px; border-radius: 4px; pointer-events: none; }
-.tag-before { background: var(--before); color: var(--panel); }
-.tag-after { background: var(--accent); color: var(--panel); }
-body:not([data-side="before"]) .side-before, body:not([data-side="before"]) .tag-before,
-body[data-side="before"] .side-after, body[data-side="before"] .tag-after { display: none; }
+body[data-boxes="off"] .box { display: none; }
+.tag { position: absolute; top: 6px; font-size: .78rem; font-weight: 700; padding: 1px 8px; border-radius: 4px; pointer-events: none; }
+.tag-before { left: 6px; background: var(--before); color: var(--panel); }
+.tag-after { right: 6px; background: var(--accent); color: var(--panel); }
+body[data-shown="after"] .tag-before, body[data-shown="before"] .tag-after { display: none; }
+body[data-shown="after"] .tag-after { right: auto; left: 6px; }
 ${widths.length > 0 ? `body:not([data-width]) .view:not(.w-${firstWidth}) { display: none; }` : ""}
 details summary { cursor: pointer; font-size: .85rem; color: var(--accent); }
 details[open] summary { margin-bottom: 8px; }
@@ -189,11 +238,13 @@ ${narrow}
   ${summary}
   <div class="toolbar" role="group" aria-label="${esc(t.side)}">
     <span class="label">${esc(t.side)}</span>
-    <span class="seg"><button type="button" class="seg-btn" data-side="before" aria-pressed="false">${esc(t.before)}</button><button type="button" class="seg-btn" data-side="after" aria-pressed="true">${esc(t.after)}</button></span>
+    <span class="seg"><button type="button" class="seg-btn" data-view="blink" aria-pressed="true">${esc(t.blink)}</button><button type="button" class="seg-btn" data-view="before" aria-pressed="false">${esc(t.before)}</button><button type="button" class="seg-btn" data-view="after" aria-pressed="false">${esc(t.after)}</button><button type="button" class="seg-btn" data-view="slide" aria-pressed="false">${esc(t.slider)}</button></span>
+    <span class="seg"><button type="button" class="seg-btn" data-boxes-toggle aria-pressed="true">${esc(t.boxes)}</button></span>
+    ${choices ? `<span class="save-state" aria-live="polite"></span>` : ""}
     ${widths.length > 1 ? `<span class="label">${esc(t.width)}</span><span class="seg">${widthButtons}</span>` : ""}
     <span class="hint">${esc(t.keys)}</span>
   </div>
-  ${groups.map((g) => section(g, t)).join("\n")}
+  ${groups.map((g) => section(g, t, choices)).join("\n")}
 </div>
 <script>
 (function () {
@@ -204,7 +255,9 @@ ${narrow}
       b.setAttribute("aria-pressed", String(b.getAttribute("data-" + attr) === value));
     });
   }
-  function setSide(side) { body.setAttribute("data-side", side); press("side", side); }
+  // data-view: the chosen way (blink / before / after / slide).
+  // data-shown: which shot covers the frame (before / after; none in the slider).
+  function show(side) { if (side) body.setAttribute("data-shown", side); else body.removeAttribute("data-shown"); }
   function setWidth(width) {
     body.setAttribute("data-width", width); press("width", width);
     try { localStorage.setItem(key + ":width", width) } catch (e) {}
@@ -212,18 +265,105 @@ ${narrow}
   var saved = null; try { saved = localStorage.getItem(key + ":width") } catch (e) {}
   var widths = ${JSON.stringify(widths)};
   setWidth(widths.indexOf(saved) >= 0 ? saved : ${JSON.stringify(firstWidth)});
-  setSide("after");
-  function flip() { setSide(body.getAttribute("data-side") === "after" ? "before" : "after"); }
-  document.querySelectorAll(".seg-btn[data-side]").forEach(function (b) { b.addEventListener("click", function () { setSide(b.getAttribute("data-side")) }) });
+
+  // Blinking: before and after in turn, every BLINK_MS, until paused.
+  var BLINK_MS = 700, blinkTimer = null;
+  function stopBlink() { if (blinkTimer !== null) { clearInterval(blinkTimer); blinkTimer = null } }
+  function startBlink() {
+    stopBlink();
+    show("before");
+    blinkTimer = setInterval(function () { show(body.getAttribute("data-shown") === "before" ? "after" : "before") }, BLINK_MS);
+  }
+  function setView(view) {
+    body.setAttribute("data-view", view); press("view", view); stopBlink();
+    if (view === "blink") startBlink();
+    else show(view === "slide" ? null : view);
+  }
+  // The red boxes: shown by default; hiding them is remembered like the width.
+  var boxesBtn = document.querySelector("[data-boxes-toggle]");
+  function setBoxes(on) {
+    body.setAttribute("data-boxes", on ? "on" : "off"); boxesBtn.setAttribute("aria-pressed", String(on));
+    try { localStorage.setItem(key + ":boxes", on ? "on" : "off") } catch (e) {}
+  }
+  var savedBoxes = null; try { savedBoxes = localStorage.getItem(key + ":boxes") } catch (e) {}
+  setBoxes(savedBoxes !== "off");
+  boxesBtn.addEventListener("click", function () { setBoxes(body.getAttribute("data-boxes") === "off") });
+
+  // The checkboxes for what to adopt. The choice is kept in this browser and,
+  // when the page is served by serve.mjs, sent to it to be written to a file.
+  // A choice the server has not received yet is sent again on the next load.
+  var choiceBoxes = document.querySelectorAll("[data-choice]");
+  if (choiceBoxes.length) {
+    var items = ${scriptJson(choices ? groups.map((g) => ({ id: g.id, title: g.title })) : [])};
+    var T = ${scriptJson({ saved: t.choiceSaved, loaded: t.choiceLoaded, unsent: t.choiceUnsent, notServed: t.choiceNotServed })};
+    var ckey = key + ":choices", picked = {}, stateEl = document.querySelector(".save-state");
+    var served = location.protocol === "http:" || location.protocol === "https:";
+    function render() { choiceBoxes.forEach(function (b) { b.checked = !!picked[b.getAttribute("data-choice")] }) }
+    function keep(pending) { try { localStorage.setItem(ckey, JSON.stringify({ picked: picked, pending: pending })) } catch (e) {} }
+    function send() {
+      if (!served) { stateEl.textContent = T.notServed; return }
+      var body = {
+        updatedAt: new Date().toISOString(),
+        checked: items.filter(function (i) { return picked[i.id] }).map(function (i) { return i.id }),
+        items: items.map(function (i) { return { id: i.id, title: i.title, checked: !!picked[i.id] } }),
+      };
+      fetch("choices", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+        .then(function (r) { if (!r.ok) throw new Error(r.status); keep(false); stateEl.textContent = T.saved })
+        .catch(function () { keep(true); stateEl.textContent = T.unsent });
+    }
+    choiceBoxes.forEach(function (b) {
+      b.addEventListener("change", function () { picked[b.getAttribute("data-choice")] = b.checked; render(); keep(true); send() });
+    });
+    var local = null; try { local = JSON.parse(localStorage.getItem(ckey)) } catch (e) {}
+    if (local && local.picked) picked = local.picked;
+    render();
+    if (!served) stateEl.textContent = T.notServed;
+    else if (local && local.pending) send();
+    else fetch("choices").then(function (r) { return r.ok ? r.json() : null }).then(function (d) {
+      if (!d || !Array.isArray(d.checked)) return;
+      picked = {}; d.checked.forEach(function (id) { picked[id] = true }); render(); keep(false); stateEl.textContent = T.loaded;
+    }).catch(function () { stateEl.textContent = T.unsent });
+  }
+
+  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  setView(reduce ? "after" : "blink");
+
+  // The slider's divider, shared by every frame: a percentage of the frame's width.
+  var pos = 50;
+  function setPos(p) { pos = Math.max(0, Math.min(100, p)); body.style.setProperty("--pos", pos + "%"); }
+  setPos(50);
+
+  // Pressing a frame pauses or resumes the blinking, flips the side shown, or
+  // moves the divider.
+  function pressFrame() {
+    var view = body.getAttribute("data-view");
+    if (view === "blink") { if (blinkTimer !== null) stopBlink(); else startBlink(); return }
+    setView(view === "after" ? "before" : "after");
+  }
+  document.querySelectorAll(".seg-btn[data-view]").forEach(function (b) { b.addEventListener("click", function () { setView(b.getAttribute("data-view")) }) });
   document.querySelectorAll(".seg-btn[data-width]").forEach(function (b) { b.addEventListener("click", function () { setWidth(b.getAttribute("data-width")) }) });
   document.querySelectorAll(".stage").forEach(function (s) {
-    s.addEventListener("click", flip);
-    s.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip() } });
+    var dragging = false;
+    function toPointer(e) { var r = s.getBoundingClientRect(); setPos(((e.clientX - r.left) / r.width) * 100); }
+    s.addEventListener("pointerdown", function (e) {
+      if (body.getAttribute("data-view") !== "slide") { pressFrame(); return }
+      dragging = true; s.setPointerCapture(e.pointerId); toPointer(e);
+    });
+    s.addEventListener("pointermove", function (e) { if (dragging) toPointer(e) });
+    s.addEventListener("pointerup", function () { dragging = false });
+    s.addEventListener("pointercancel", function () { dragging = false });
+    s.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && body.getAttribute("data-view") !== "slide") { e.preventDefault(); pressFrame() }
+    });
   });
   document.addEventListener("keydown", function (e) {
-    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-    if (e.key === "ArrowLeft" || e.key === "1") { setSide("before"); e.preventDefault() }
-    else if (e.key === "ArrowRight" || e.key === "2") { setSide("after"); e.preventDefault() }
+    if (e.target && /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target.tagName)) return;
+    var views = { "1": "before", "2": "after", "3": "slide", "4": "blink" };
+    if (views[e.key]) { setView(views[e.key]); e.preventDefault() }
+    else if (e.key === "5") { setBoxes(body.getAttribute("data-boxes") === "off"); e.preventDefault() }
+    else if (body.getAttribute("data-view") === "slide" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      setPos(pos + (e.key === "ArrowLeft" ? -5 : 5)); e.preventDefault();
+    } else if (e.key === " " && body.getAttribute("data-view") !== "slide") { pressFrame(); e.preventDefault() }
   });
 })();
 </script>

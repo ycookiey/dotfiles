@@ -193,6 +193,36 @@ const pixelBoxes = (a, ay, b, by, height, width, { threshold, cell, gap }) => {
   return boxes
 }
 
+/** The flat colour of a row (quantized as the row hashes are), or null. */
+const flatColour = (img, row) => {
+  const base = row * img.width * 3
+  for (let x = 1; x < img.width; x++) {
+    for (let k = 0; k < 3; k++) {
+      if (img.data[base + x * 3 + k] >> 2 !== img.data[base + k] >> 2) return null
+    }
+  }
+  return (img.data[base] >> 2) * 4096 + (img.data[base + 1] >> 2) * 64 + (img.data[base + 2] >> 2)
+}
+
+/**
+ * Whether rows `y`..`y + h` are only blank space growing or shrinking: each
+ * row one flat colour, the same as a row next to them or reaching the end of
+ * the page (so a solid bar added between other content still counts).
+ * Nothing to compare in them, as when the page gets shorter after a line
+ * above is removed.
+ */
+const isBlankSpace = (img, y, h) => {
+  if (h === 0) return true
+  const colour = flatColour(img, y)
+  if (colour === null) return false
+  for (let row = y + 1; row < y + h; row++) if (flatColour(img, row) !== colour) return false
+  return (
+    y + h === img.height ||
+    (y > 0 && flatColour(img, y - 1) === colour) ||
+    (y + h < img.height && flatColour(img, y + h) === colour)
+  )
+}
+
 /**
  * The changed blocks between two images. Each block has the rows it covers
  * on each side (`before`/`after`: `{ y, h }`, `h` may be 0) and boxes in
@@ -210,6 +240,9 @@ export const diffRgb = (a, b, { threshold = 48, cell = 8, gap = 48 } = {}) => {
       const before = { y: pa, h: a1 - pa }
       const after = { y: pb, h: b1 - pb }
       let boxes
+      // Only blank rows added or dropped (the page got longer or shorter):
+      // nothing to show.
+      if (before.h !== after.h && isBlankSpace(a, pa, before.h) && isBlankSpace(b, pb, after.h)) return
       if (before.h === after.h) {
         const inner = pixelBoxes(a, pa, b, pb, before.h, width, { threshold, cell, gap })
         boxes = {
@@ -240,9 +273,11 @@ export const diffFiles = (beforeFile, afterFile, options) =>
 
 /**
  * Bands to show the blocks in: each side's rows with `margin` px of context
- * around them; blocks whose bands would overlap on either side are merged.
+ * around them; blocks whose bands would overlap, or leave no more than `join`
+ * px between them, on either side are merged (several small cuts of one
+ * screen are harder to follow than one frame showing them together).
  */
-export const bandsOf = ({ heights, blocks }, { margin = 32 } = {}) => {
+export const bandsOf = ({ heights, blocks }, { margin = 32, join = 0 } = {}) => {
   const bands = []
   for (const block of blocks) {
     const span = (side) => ({
@@ -251,7 +286,7 @@ export const bandsOf = ({ heights, blocks }, { margin = 32 } = {}) => {
     })
     const next = { before: span("before"), after: span("after"), blocks: [block] }
     const last = bands.at(-1)
-    if (last !== undefined && (next.before.top <= last.before.bottom || next.after.top <= last.after.bottom)) {
+    if (last !== undefined && (next.before.top <= last.before.bottom + join || next.after.top <= last.after.bottom + join)) {
       last.before.bottom = Math.max(last.before.bottom, next.before.bottom)
       last.after.bottom = Math.max(last.after.bottom, next.after.bottom)
       last.blocks.push(block)

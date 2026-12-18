@@ -1,6 +1,6 @@
 ---
 name: ui-visual-check
-description: UI要素の整列・余白・font-size等を視覚＋実測値で検証。Playwrightで高DPIスクショとDOM計測値(rect/computed style)を同時に取り、視覚と数値の両輪で突合する。生成ではなく検証用途。
+description: UI要素の整列・余白・font-size等を目視＋実測値で検証。Playwrightで高DPIスクリーンショットとDOM計測値(rect/computed style)を同時に取得し、目視と数値の両方で突合する。画面の生成には使わず、検証に使う。
 ---
 
 `bash ~/.claude/skills/ui-visual-check/scripts/shoot.sh <url> <selector> [output_basename]` を実行する。
@@ -19,6 +19,10 @@ description: UI要素の整列・余白・font-size等を視覚＋実測値で�
 2. `GUIDE:` 行を Read で開いて整列のズレを視覚確認（線と兄弟枠のエッジ一致を見る）
 3. `JSON:` 行を Read で開き、`siblings` の left/centerX 等が揃っているか数値で突合
 4. 「中心は揃ってるが font-size が違う」「左端が1px ズレてる」のような視覚 vs 数値の不一致を突合する
+
+## 撮った画像の空白を計測する
+
+`python -E -P -B scripts/bands.py <画像かフォルダ> [--min 40]` は、同じ色が続く行の範囲のうち `--min` px より高いものを、画像ごとに (上端, 下端) で出力する。資料に挿入するスクリーンショットが、中身の無い空白で縦に長くなっていないかを、挿入する前に確認する(Pillow が必要)
 
 要素が大きい場合（実ピクセル = CSS寸法 × 3 が上限超過）、`PNG:`/`GUIDE:` 行が複数出力され `<basename>[-guides]-r<行>c<列>.png` に縦横分割される（`TILES:` / `GUIDE_TILES: 行x列`）。各系統を左上→右下の順に Read で開く。`warn:` が出たら範囲が広すぎるので、より具体的なセレクタの再指定を検討する。
 閾値は `UI_CHECK_MAX_EDGE`（既定1500px）、DPIは `UI_CHECK_SCALE`（既定3）で調整可。

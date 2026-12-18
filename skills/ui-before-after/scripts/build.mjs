@@ -1,6 +1,6 @@
 // Builds one HTML page that compares before/after screenshots item by item.
 // usage: node build.mjs --images <dir> --config <config.mjs|json> --out <page.html>
-//                       [--margin 32] [--threshold 48] [--gap 48]
+//                       [--margin 32] [--join 240] [--threshold 48] [--gap 48]
 import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync, readdirSync, writeFileSync, renameSync } from "node:fs"
 import path from "node:path"
@@ -39,6 +39,8 @@ const diffOptions = {
   gap: Number(args.gap ?? 48),
 }
 const margin = Number(args.margin ?? 32)
+// Bands closer than this (px of the screenshot) are shown as one frame.
+const join = Number(args.join ?? 240)
 
 // Widths: the config's order, else what the file names show.
 const files = readdirSync(imagesDir)
@@ -103,7 +105,7 @@ const shotView = (key, width) => {
     return { before: side("before", before), after: side("after", after) }
   }
   const boxesOf = (blocks, name) => blocks.flatMap((b) => b.boxes[name])
-  const bands = bandsOf(diff, { margin }).map((band) =>
+  const bands = bandsOf(diff, { margin, join }).map((band) =>
     pair(band, { before: boxesOf(band.blocks, "before"), after: boxesOf(band.blocks, "after") })
   )
   const full = pair(

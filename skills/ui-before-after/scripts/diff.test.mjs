@@ -44,6 +44,8 @@ try {
   stripes("two.png", { mark: "rectangle 40,100 59,109" })
   magick(file("two.png"), "-fill", "red", "-draw", "rectangle 10,260 19,269", file("two.png"))
   stripes("inserted.png", { insertAt: 5, insert: 40 })
+  // The same page with 40 px more white at the bottom (a page grown longer).
+  magick(file("base.png"), "-background", "white", "-gravity", "north", "-extent", "200x340", file("longer.png"))
 
   check("identical images have no block", () => {
     const d = diffFiles(file("base.png"), file("base.png"))
@@ -70,6 +72,19 @@ try {
     assert.equal(d.blocks.length, 2)
     assert.equal(bandsOf(d, { margin: 16 }).length, 2)
     assert.equal(bandsOf(d, { margin: 120 }).length, 1)
+  })
+  check("changes near enough are one band when join covers the space between them", () => {
+    const d = diffFiles(file("base.png"), file("two.png"))
+    const [first, second] = bandsOf(d, { margin: 16 })
+    const space = second.after.top - first.after.bottom
+    assert.equal(bandsOf(d, { margin: 16, join: space - 1 }).length, 2)
+    const [one] = bandsOf(d, { margin: 16, join: space })
+    assert.deepEqual([one.after.top, one.after.bottom], [first.after.top, second.after.bottom])
+    assert.equal(one.blocks.length, 2)
+  })
+  check("blank space only added at the end is not a change", () => {
+    const d = diffFiles(file("base.png"), file("longer.png"))
+    assert.equal(d.blocks.length, 0)
   })
   check("the row alignment keeps the order on both sides", () => {
     const pairs = alignRows([1, 2, 3, 4, 5], [1, 9, 2, 3, 5])
