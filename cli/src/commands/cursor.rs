@@ -70,6 +70,7 @@ pub fn run(force: bool, skip_mdc: bool, agent_args: &[String]) {
         exec: Some(ExecCommand {
             program: "agent".into(),
             args: exec_args,
+            app: None,
         }),
         ..Default::default()
     }

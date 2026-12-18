@@ -173,6 +173,31 @@ enum Commands {
         #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
         command: Vec<String>,
     },
+    /// End every process whose executable file name is one of IMAGES (e.g. Discord.exe)
+    /// and wait until they are gone. Used by the generated launchers with `kill_first`.
+    KillImage {
+        /// Executable file names, matched case-insensitively
+        #[arg(required = true)]
+        images: Vec<String>,
+    },
+    /// Run a program inside a job object that caps its whole process tree (processes
+    /// alive at once, committed memory), and exit with the program's exit code
+    #[command(disable_help_flag = true)]
+    JobRun {
+        /// Cap on the committed memory of the tree, with a K, M or G suffix
+        #[arg(long, default_value = commands::job_run::DEFAULT_MEM)]
+        mem: String,
+        /// Cap on the number of processes alive in the tree at once
+        #[arg(long, default_value_t = commands::job_run::DEFAULT_PROCS)]
+        procs: u32,
+        /// Priority class of the tree: below-normal (so its heavy work yields the CPU to
+        /// the apps in use) or normal (leave the inherited priority)
+        #[arg(long, default_value = commands::job_run::DEFAULT_PRIORITY)]
+        priority: String,
+        /// Program path (or a name looked up on PATH), then its arguments
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        command: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -250,6 +275,11 @@ fn main() {
         Commands::Detach { command } => {
             let (program, args) = command.split_first().expect("clap requires the program");
             std::process::exit(commands::detach::run(program, args))
+        }
+        Commands::KillImage { images } => std::process::exit(commands::kill_image::run(&images)),
+        Commands::JobRun { mem, procs, priority, command } => {
+            let (program, args) = command.split_first().expect("clap requires the program");
+            std::process::exit(commands::job_run::run(&mem, procs, &priority, program, args))
         }
         Commands::CasPost { failure } => commands::cas_post::run(failure),
         Commands::Sync { dot, force } => commands::sync::run(dot, force),
@@ -387,5 +417,28 @@ mod scanner_args_tests {
             }
         }
         assert!(parse(&["detach"]).is_err(), "the program is required");
+    }
+
+    /// job-run reads its own options up to `--` (or the program), and passes everything
+    /// after it to the program.
+    #[test]
+    fn job_run_passes_the_program_arguments_through() {
+        let cases: [(&[&str], &str, u32, &[&str]); 4] = [
+            (&["--", "claude", "--resume", "x"], "16G", 300, &["claude", "--resume", "x"]),
+            (&["--mem", "2G", "--procs", "9", "--", "a.exe", "-h"], "2G", 9, &["a.exe", "-h"]),
+            (&["a.exe", "--", "--help"], "16G", 300, &["a.exe", "--", "--help"]),
+            (&["--procs", "5", "a.exe", "--mem", "1G"], "16G", 5, &["a.exe", "--mem", "1G"]),
+        ];
+        for (args, want_mem, want_procs, want_command) in cases {
+            match parse(&[&["job-run"], args].concat()) {
+                Ok(Commands::JobRun { mem, procs, command, .. }) => {
+                    assert_eq!((mem.as_str(), procs), (want_mem, want_procs), "{args:?}");
+                    assert_eq!(command, want_command, "{args:?}");
+                }
+                Ok(_) => panic!("{args:?}: parsed as another command"),
+                Err(e) => panic!("{args:?}: {e}"),
+            }
+        }
+        assert!(parse(&["job-run", "--"]).is_err(), "the program is required");
     }
 }

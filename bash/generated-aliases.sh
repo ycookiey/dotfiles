@@ -8,13 +8,16 @@ _dotcli_msg() {
     esac
 }
 
+# Usage: _dotcli_exec APP PROGRAM [ARGS...]
 # Runs the action's program as a child, as pwsh and nushell do, so the shell outlives it.
+# APP is the action's exec.app, empty when it has none.
 # Bash's command lookup skips PATHEXT, so resolve .cmd/.bat first.
 _dotcli_exec() {
     local _dotcli_prog
-    _dotcli_prog=$(type -P -- "$1" || type -P -- "$1.cmd" || type -P -- "$1.bat") || _dotcli_prog=$1
     # Tag pane for WezTerm Alt+Z redraw detection (app=claude).
     [ "$1" = claude ] && printf '\033]1337;SetUserVar=app=Y2xhdWRl\007'
+    shift
+    _dotcli_prog=$(type -P -- "$1" || type -P -- "$1.cmd" || type -P -- "$1.bat") || _dotcli_prog=$1
     shift
     "$_dotcli_prog" "$@"
 }
@@ -39,7 +42,7 @@ _dotcli_apply() {
                 | if .key | name then "export -- \("\(.key)=\(.value)" | q)" else .key | bad_name end),
             (.cd // empty | "cd -- \(q)"),
             (.messages[]? | "_dotcli_msg \(.level | q) \(.text | q)"),
-            (.exec // empty | "_dotcli_exec \([.program] + (.args // []) | map(q) | join(" ")); return"),
+            (.exec // empty | "_dotcli_exec \([.app // "", .program] + (.args // []) | map(q) | join(" ")); return"),
             (.exit_code // 0 | numbers | select(. != 0) | "return \(floor)"),
             "return \"${2:-0}\""
         ] | join("; ")' <<<"$1") || return 1
@@ -55,18 +58,21 @@ agy() { antigravity '.' "$@"; }
 zp() { zoxide 'query' '-i' "$@"; }
 z-() { z '-' "$@"; }
 gtr() { git 'gtr' "$@"; }
+yslidey() { node 'C:/Main/Project/ySlidey/src/cli.ts' "$@"; }
 
 # --- Script wrappers ---
 gnew() { pwsh -NoProfile -File 'C:/Main/Project/dotfiles/bin/git-new.ps1' "$@"; }
 toggle-theme() { pwsh -NoProfile -File 'C:/Main/Project/dotfiles/bin/toggle-theme.ps1' "$@"; }
+ahk-reload() { pwsh -NoProfile -File 'C:/Main/Project/dotfiles/bin/ahk-reload.ps1' "$@"; }
 audio() { pwsh -NoProfile -File 'C:/Main/Project/dotfiles/bin/switch-audio.ps1' "$@"; }
 ycusage() { pwsh -NoProfile -File 'C:/Main/Project/dotfiles/bin/ycusage.ps1' "$@"; }
 claude-reauth() { pwsh -NoProfile -File 'C:/Main/Project/dotfiles/bin/claude-reauth.ps1' "$@"; }
 bwup() { pwsh -NoProfile -File 'C:/Main/Project/dotfiles/bin/bwup.ps1' "$@"; }
+cpu-hogs() { pwsh -NoProfile -File 'C:/Main/Project/dotfiles/bin/cpu-hogs.ps1' "$@"; }
 
 # --- Launchers ---
 kindle() { explorer.exe 'kindle:'; }
-dis() { cmd.exe //d //c start "" "$USERPROFILE"'\scoop\apps\discord\current\discord-portable.exe'; }
+dis() { dotcli kill-image 'Discord.exe' 'discord-portable.exe' && cmd.exe //d //c start "" "$USERPROFILE"'\scoop\apps\discord\current\discord-portable.exe'; }
 slk() { explorer.exe 'slack:'; }
 obsd() { explorer.exe 'obsidian:'; }
 viv() { cmd.exe //d //c start "" 'vivaldi'; }

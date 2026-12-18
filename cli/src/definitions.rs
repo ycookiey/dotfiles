@@ -43,6 +43,11 @@ pub struct Launcher {
     pub path: Option<String>,
     #[serde(default)]
     pub args: Vec<String>,
+    /// Executable file names (e.g. `App.exe`) whose processes are ended, and waited for,
+    /// before launching: for apps whose second start hangs instead of handing over to the
+    /// running instance.
+    #[serde(default)]
+    pub kill_first: Vec<String>,
     #[serde(default)]
     pub platform: Option<Platform>,
 }

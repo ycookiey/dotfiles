@@ -1,6 +1,6 @@
-use super::claude_launch::{SAFE_ARG, SKIP_PERMISSIONS};
+use super::claude_launch::{SAFE_ARG, SKIP_PERMISSIONS, claude_exec};
 use super::resume;
-use crate::protocol::{CLAUDE_PROVIDER_ENV, ExecCommand, Message, MessageLevel, ShellAction};
+use crate::protocol::{CLAUDE_PROVIDER_ENV, Message, MessageLevel, ShellAction};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -181,10 +181,7 @@ fn run_in(args: &[String], dir: Option<String>) {
         unset_env,
         cd: dir,
         messages,
-        exec: Some(ExecCommand {
-            program: "claude".into(),
-            args: claude_args,
-        }),
+        exec: Some(claude_exec(claude_args)),
         ..Default::default()
     };
     action.print();

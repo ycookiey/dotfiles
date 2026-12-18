@@ -1,5 +1,5 @@
-use super::claude_launch::claude_args as launch_args;
-use crate::protocol::{CLAUDE_PROVIDER_ENV, ExecCommand, ShellAction};
+use super::claude_launch::{claude_args as launch_args, claude_exec};
+use crate::protocol::{CLAUDE_PROVIDER_ENV, ShellAction};
 use std::collections::HashMap;
 
 pub fn run(args: &[String]) {
@@ -19,10 +19,7 @@ pub fn run(args: &[String]) {
     let action = ShellAction {
         set_env: env,
         unset_env,
-        exec: Some(ExecCommand {
-            program: "claude".into(),
-            args: claude_args,
-        }),
+        exec: Some(claude_exec(claude_args)),
         ..Default::default()
     };
     action.print();

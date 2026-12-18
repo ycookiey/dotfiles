@@ -56,12 +56,19 @@ pub fn generate(defs: &Definitions, dotfiles_dir: &Path) -> String {
     if !win_launchers.is_empty() {
         writeln!(out, "# --- Launchers ---").unwrap();
         for l in &win_launchers {
+            // `&&`: a start while the old instance survives would hang the same way.
+            let pre = if l.kill_first.is_empty() {
+                String::new()
+            } else {
+                let images: Vec<String> = l.kill_first.iter().map(|i| bash_squote(i)).collect();
+                format!("dotcli kill-image {} && ", images.join(" "))
+            };
             match l.launcher_type {
                 LauncherType::Uri => {
                     let uri = l.uri.as_ref().unwrap();
                     writeln!(
                         out,
-                        "{name}() {{ explorer.exe {uri}; }}",
+                        "{name}() {{ {pre}explorer.exe {uri}; }}",
                         name = l.name,
                         uri = bash_squote(uri),
                     )
@@ -75,7 +82,7 @@ pub fn generate(defs: &Definitions, dotfiles_dir: &Path) -> String {
                     );
                     writeln!(
                         out,
-                        "{name}() {{ pwsh -NoProfile -Command {cmd}; }}",
+                        "{name}() {{ {pre}pwsh -NoProfile -Command {cmd}; }}",
                         name = l.name,
                         cmd = bash_squote(&ps_cmd),
                     )
@@ -85,7 +92,7 @@ pub fn generate(defs: &Definitions, dotfiles_dir: &Path) -> String {
                     let raw_path = l.path.as_ref().unwrap();
                     let body = cmd_start_launcher(raw_path, &l.args)
                         .unwrap_or_else(|| pwsh_start_process_launcher(raw_path, &l.args));
-                    writeln!(out, "{name}() {{ {body}; }}", name = l.name).unwrap();
+                    writeln!(out, "{name}() {{ {pre}{body}; }}", name = l.name).unwrap();
                 }
             }
         }
@@ -290,13 +297,16 @@ const APPLY_HELPER: &str = r##"_dotcli_msg() {
     esac
 }
 
+# Usage: _dotcli_exec APP PROGRAM [ARGS...]
 # Runs the action's program as a child, as pwsh and nushell do, so the shell outlives it.
+# APP is the action's exec.app, empty when it has none.
 # Bash's command lookup skips PATHEXT, so resolve .cmd/.bat first.
 _dotcli_exec() {
     local _dotcli_prog
-    _dotcli_prog=$(type -P -- "$1" || type -P -- "$1.cmd" || type -P -- "$1.bat") || _dotcli_prog=$1
     # Tag pane for WezTerm Alt+Z redraw detection (app=claude).
     [ "$1" = claude ] && printf '\033]1337;SetUserVar=app=Y2xhdWRl\007'
+    shift
+    _dotcli_prog=$(type -P -- "$1" || type -P -- "$1.cmd" || type -P -- "$1.bat") || _dotcli_prog=$1
     shift
     "$_dotcli_prog" "$@"
 }
@@ -321,7 +331,7 @@ _dotcli_apply() {
                 | if .key | name then "export -- \("\(.key)=\(.value)" | q)" else .key | bad_name end),
             (.cd // empty | "cd -- \(q)"),
             (.messages[]? | "_dotcli_msg \(.level | q) \(.text | q)"),
-            (.exec // empty | "_dotcli_exec \([.program] + (.args // []) | map(q) | join(" ")); return"),
+            (.exec // empty | "_dotcli_exec \([.app // "", .program] + (.args // []) | map(q) | join(" ")); return"),
             (.exit_code // 0 | numbers | select(. != 0) | "return \(floor)"),
             "return \"${2:-0}\""
         ] | join("; ")' <<<"$1") || return 1

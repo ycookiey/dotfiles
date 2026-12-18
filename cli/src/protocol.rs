@@ -28,6 +28,10 @@ pub struct ShellAction {
 pub struct ExecCommand {
     pub program: String,
     pub args: Vec<String>,
+    /// The app the command runs, for the shell's app-specific handling (`claude`: tag the
+    /// WezTerm pane). Set even when `program` is a wrapper such as `dotcli job-run`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
 }
 
 #[derive(Serialize)]

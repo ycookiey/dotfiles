@@ -58,11 +58,25 @@ pub fn generate(defs: &Definitions, dotfiles_dir: &Path) -> String {
     if !win_launchers.is_empty() {
         writeln!(out, "# --- Launchers ---").unwrap();
         for l in &win_launchers {
+            // throw, not return: startup/manager.ps1 logs a launcher's exception as a failure.
+            let pre = if l.kill_first.is_empty() {
+                String::new()
+            } else {
+                let images: Vec<String> = l
+                    .kill_first
+                    .iter()
+                    .map(|i| format!("'{}'", ps_squote_inner(i)))
+                    .collect();
+                format!(
+                    "dotcli kill-image {}; if ($LASTEXITCODE) {{ throw 'dotcli kill-image failed' }}; ",
+                    images.join(" ")
+                )
+            };
             match l.launcher_type {
                 LauncherType::Uri => {
                     writeln!(
                         out,
-                        "function {name} {{ explorer {uri} }}",
+                        "function {name} {{ {pre}explorer {uri} }}",
                         name = l.name,
                         uri = l.uri.as_ref().unwrap(),
                     )
@@ -71,7 +85,7 @@ pub fn generate(defs: &Definitions, dotfiles_dir: &Path) -> String {
                 LauncherType::StartApp => {
                     writeln!(
                         out,
-                        "function {name} {{ Start-App \"{app}\" }}",
+                        "function {name} {{ {pre}Start-App \"{app}\" }}",
                         name = l.name,
                         app = ps_dquote_inner(l.app_name.as_ref().unwrap()),
                     )
@@ -80,7 +94,7 @@ pub fn generate(defs: &Definitions, dotfiles_dir: &Path) -> String {
                 LauncherType::Exe => {
                     let path = ps_dquote_path_with_env(l.path.as_ref().unwrap());
                     if l.args.is_empty() {
-                        writeln!(out, "function {name} {{ start {path} }}", name = l.name,)
+                        writeln!(out, "function {name} {{ {pre}start {path} }}", name = l.name,)
                             .unwrap();
                     } else {
                         let args_str = l
@@ -91,7 +105,7 @@ pub fn generate(defs: &Definitions, dotfiles_dir: &Path) -> String {
                             .join(",");
                         writeln!(
                             out,
-                            "function {name} {{ start {path} -Arg {args} }}",
+                            "function {name} {{ {pre}start {path} -Arg {args} }}",
                             name = l.name,
                             args = args_str,
                         )
@@ -162,7 +176,7 @@ const APPLY_HELPER: &str = r#"function _dotcli_apply {
             }
         }
         if ($a.exec) {
-            if ($a.exec.program -eq 'claude') {
+            if ($a.exec.app -eq 'claude') {
                 # Tag pane for WezTerm Alt+Z redraw detection (app=claude). PS 5.1 doesn't support `e.
                 [Console]::Write([string][char]27 + ']1337;SetUserVar=app=Y2xhdWRl' + [string][char]7)
             }

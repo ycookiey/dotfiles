@@ -44,6 +44,13 @@ name = "gtr"
 command = "git"
 args = ["gtr"]
 
+# ySlidey (pptx をページごとに見て指摘を書く道具) を checkout から直接起動する。
+# TypeScript は node がそのまま実行するので、ビルドした exe は無い
+[[alias]]
+name = "yslidey"
+command = "node"
+args = ["C:/Main/Project/ySlidey/src/cli.ts"]
+
 # =============================================
 # B. Script wrappers (bin/*.ps1)
 # =============================================
@@ -55,6 +62,10 @@ path = "bin/git-new.ps1"
 [[script]]
 name = "toggle-theme"
 path = "bin/toggle-theme.ps1"
+
+[[script]]
+name = "ahk-reload"
+path = "bin/ahk-reload.ps1"
 
 [[script]]
 name = "audio"
@@ -72,6 +83,11 @@ path = "bin/claude-reauth.ps1"
 name = "bwup"
 path = "bin/bwup.ps1"
 
+# CPU を使っている処理を、起動した Claude Code のセッション付きで一覧し、子プロセスごと優先度を下げる・止める
+[[script]]
+name = "cpu-hogs"
+path = "bin/cpu-hogs.ps1"
+
 # =============================================
 # C. App launchers
 # =============================================
@@ -87,6 +103,9 @@ platform = "windows"
 name = "dis"
 type = "exe"
 path = '{USERPROFILE}\scoop\apps\discord\current\discord-portable.exe'
+# A Discord left running (e.g. one that relaunched itself outside the portapps launcher)
+# does not take over a second start, which then hangs on the splash screen. Restart instead.
+kill_first = ["Discord.exe", "discord-portable.exe"]
 platform = "windows"
 
 [[launcher]]

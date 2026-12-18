@@ -73,11 +73,19 @@ pub fn generate(defs: &Definitions, _dotfiles_dir: &Path) -> String {
     if !win_launchers.is_empty() {
         writeln!(out, "# --- Launchers ---").unwrap();
         for l in &win_launchers {
+            // A non-zero exit of an external command is an error in nushell, which stops the
+            // launcher: a start while the old instance survives would hang the same way.
+            let pre = if l.kill_first.is_empty() {
+                String::new()
+            } else {
+                let images: Vec<String> = l.kill_first.iter().map(|i| nu_dquote(i)).collect();
+                format!("^dotcli kill-image {}; ", images.join(" "))
+            };
             match l.launcher_type {
                 LauncherType::Uri => {
                     writeln!(
                         out,
-                        "def {name} [] {{ start {uri} }}",
+                        "def {name} [] {{ {pre}start {uri} }}",
                         name = l.name,
                         uri = l.uri.as_ref().unwrap(),
                     )
@@ -124,7 +132,7 @@ pub fn generate(defs: &Definitions, _dotfiles_dir: &Path) -> String {
                     if args_str.is_empty() {
                         writeln!(
                             out,
-                            "def {name} [] {{ _dotcli_launch {path} }}",
+                            "def {name} [] {{ {pre}_dotcli_launch {path} }}",
                             name = l.name,
                             path = path_expr,
                         )
@@ -132,7 +140,7 @@ pub fn generate(defs: &Definitions, _dotfiles_dir: &Path) -> String {
                     } else {
                         writeln!(
                             out,
-                            "def {name} [] {{ _dotcli_launch {path} {args} }}",
+                            "def {name} [] {{ {pre}_dotcli_launch {path} {args} }}",
                             name = l.name,
                             path = path_expr,
                             args = args_str,
@@ -149,7 +157,7 @@ pub fn generate(defs: &Definitions, _dotfiles_dir: &Path) -> String {
                     );
                     writeln!(
                         out,
-                        "def {name} [] {{ ^pwsh -NoProfile -Command {cmd} }}",
+                        "def {name} [] {{ {pre}^pwsh -NoProfile -Command {cmd} }}",
                         name = l.name,
                         cmd = nu_literal(&ps_cmd),
                     )
@@ -371,6 +379,43 @@ path = "C:\\it's\\a.exe"
     }
 
     #[test]
+    fn kill_first_runs_kill_image_before_the_launch_in_every_generator() {
+        let defs = defs_from(
+            r#"
+[[launcher]]
+name = "k"
+type = "exe"
+path = '{USERPROFILE}\a\a.exe'
+kill_first = ["a.exe", "it's.exe"]
+
+[[launcher]]
+name = "plain"
+type = "exe"
+path = '{USERPROFILE}\b.exe'
+"#,
+        );
+        let nu = generate(&defs, dotfiles_path());
+        assert!(
+            nu.contains(r#"def k [] { ^dotcli kill-image "a.exe" "it's.exe"; _dotcli_launch ([$env.USERPROFILE "a" "a.exe"] | path join) }"#),
+            "{nu}"
+        );
+        let ps = crate::generate::powershell::generate(&defs, dotfiles_path());
+        assert!(
+            ps.contains(r#"function k { dotcli kill-image 'a.exe' 'it''s.exe'; if ($LASTEXITCODE) { throw 'dotcli kill-image failed' }; start "$env:USERPROFILE\a\a.exe" }"#),
+            "{ps}"
+        );
+        let sh = crate::generate::bash::generate(&defs, dotfiles_path());
+        assert!(
+            sh.contains(r#"k() { dotcli kill-image 'a.exe' 'it'\''s.exe' && cmd.exe //d //c start "" "$USERPROFILE"'\a\a.exe'; }"#),
+            "{sh}"
+        );
+        for (shell, out) in [("nushell", &nu), ("PowerShell", &ps), ("bash", &sh)] {
+            let plain = out.lines().find(|l| l.contains("plain")).unwrap();
+            assert!(!plain.contains("kill-image"), "{shell}: {plain}");
+        }
+    }
+
+    #[test]
     fn script_wrapper_uses_noprofile_and_env_dot() {
         let defs = defs_from(
             r#"
@@ -491,7 +536,7 @@ const APPLY_HELPER: &str = r#"def --env _dotcli_apply [] {
         } | ignore
     }
     if ($action | get -o exec | is-not-empty) {
-        if $action.exec.program == "claude" {
+        if ($action.exec | get -o app) == "claude" {
             # Tag pane for WezTerm Alt+Z redraw detection (app=claude).
             # Emit on stderr to bypass pipe consumption by surrounding pipeline.
             print -ne $"(char -u "1b")]1337;SetUserVar=app=Y2xhdWRl(char -u "07")"

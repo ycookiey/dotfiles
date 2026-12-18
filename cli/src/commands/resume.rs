@@ -1,4 +1,5 @@
-use crate::protocol::{ExecCommand, Message, MessageLevel, ShellAction};
+use super::claude_launch::claude_exec;
+use crate::protocol::{Message, MessageLevel, ShellAction};
 use rayon::prelude::*;
 use serde::Deserialize;
 use std::env;
@@ -144,16 +145,13 @@ pub fn resume_by_id(session_id: &str, dangerously_skip_permissions: bool) -> She
     let cwd = find_session_cwd(session_id);
 
     let mut action = ShellAction {
-        exec: Some(ExecCommand {
-            program: "claude".into(),
-            args: {
+        exec: Some(claude_exec({
                 let mut a = vec!["--resume".into(), session_id.into()];
                 if dangerously_skip_permissions {
                     a.push("--dangerously-skip-permissions".into());
                 }
                 a
-            },
-        }),
+            })),
         ..Default::default()
     };
     match cwd {
@@ -399,16 +397,13 @@ pub fn select(query: &[String], dangerously_skip_permissions: bool, dir: Option<
 fn resume_session(session: &SessionInfo, dangerously_skip_permissions: bool) -> ShellAction {
     ShellAction {
         cd: Some(session.cwd.clone()),
-        exec: Some(ExecCommand {
-            program: "claude".into(),
-            args: {
+        exec: Some(claude_exec({
                 let mut a = vec!["--resume".into(), session.session_id.clone()];
                 if dangerously_skip_permissions {
                     a.push("--dangerously-skip-permissions".into());
                 }
                 a
-            },
-        }),
+            })),
         ..Default::default()
     }
 }

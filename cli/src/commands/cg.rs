@@ -1,5 +1,5 @@
-use super::claude_launch::claude_args as launch_args;
-use crate::protocol::{CLAUDE_PROVIDER_ENV, ExecCommand, Message, MessageLevel, ShellAction};
+use super::claude_launch::{claude_args as launch_args, claude_exec};
+use crate::protocol::{CLAUDE_PROVIDER_ENV, Message, MessageLevel, ShellAction};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -46,10 +46,7 @@ fn action(key_file: &Path, args: &[String]) -> ShellAction {
             text: "Claude GLM".into(),
             level: MessageLevel::Info,
         }],
-        exec: Some(ExecCommand {
-            program: "claude".into(),
-            args: claude_args,
-        }),
+        exec: Some(claude_exec(claude_args)),
         ..Default::default()
     }
 }

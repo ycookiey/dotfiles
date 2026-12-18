@@ -20,6 +20,8 @@ pub mod literal_dup;
 pub mod literal_dup_format;
 pub mod frun;
 pub mod grf;
+pub mod job_run;
+pub mod kill_image;
 pub mod locked;
 pub mod mcp_screenshot;
 pub mod proxy;
